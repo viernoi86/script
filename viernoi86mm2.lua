@@ -35,6 +35,7 @@ local Config = {
     DodgeKnife = false,
     Chams = false,
     GunCham = false,
+    NameESP = false,
     KillAura = false,
     AuraDistance = 15,
     KillAll = false,
@@ -439,6 +440,45 @@ local function ManageChams()
     end
 end
 
+-- Name ESP (comme Vertex)
+local function createUsernameTag(player)
+    if player == LocalPlayer then return end
+    local character = player.Character
+    if character and character:FindFirstChild("Head") then
+        local head = character.Head
+        if not head:FindFirstChild("UsernameTag") then
+            local billboard = Instance.new("BillboardGui")
+            billboard.Name = "UsernameTag"
+            billboard.Adornee = head
+            billboard.Parent = head
+            billboard.Size = UDim2.new(0, 200, 0, 50)
+            billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+            billboard.AlwaysOnTop = true
+
+            local textLabel = Instance.new("TextLabel")
+            textLabel.Parent = billboard
+            textLabel.Text = player.DisplayName .. "\n@" .. player.Name
+            textLabel.TextSize = 14
+            textLabel.BackgroundTransparency = 1
+            textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+            textLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+            textLabel.TextStrokeTransparency = 0.4
+            textLabel.Size = UDim2.new(1, 0, 1, 0)
+            textLabel.Font = Enum.Font.GothamBold
+            textLabel.TextYAlignment = Enum.TextYAlignment.Center
+        end
+    end
+end
+
+local function DestroyNameESP()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("Head") then
+            local tag = player.Character.Head:FindFirstChild("UsernameTag")
+            if tag then tag:Destroy() end
+        end
+    end
+end
+
 --==================== UI WITH TABS ====================--
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "The cat factory"
@@ -447,8 +487,8 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = game:GetService("CoreGui")
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.new(0, 380, 0, 480)
-Main.Position = UDim2.new(0.5, -190, 0.5, -240)
+Main.Size = UDim2.new(0, 380, 0, 520)
+Main.Position = UDim2.new(0.5, -190, 0.5, -260)
 Main.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
 Main.BorderSizePixel = 0
 Main.Active = true
@@ -503,13 +543,66 @@ Close.MouseButton1Click:Connect(function()
     FlingSheriffActive = false
     Flying = false
     StopFly()
+    DestroyNameESP()
     ScreenGui:Destroy()
 end)
 
--- Tabs
+-- ========== USER PROFILE (toi) ==========
+local UserProfile = Instance.new("Frame")
+UserProfile.Size = UDim2.new(1, -16, 0, 52)
+UserProfile.Position = UDim2.new(0, 8, 0, 46)
+UserProfile.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+UserProfile.BorderSizePixel = 0
+UserProfile.Parent = Main
+Instance.new("UICorner", UserProfile).CornerRadius = UDim.new(0, 10)
+
+-- Avatar
+local Avatar = Instance.new("ImageLabel")
+Avatar.Size = UDim2.new(0, 38, 0, 38)
+Avatar.Position = UDim2.new(0, 8, 0.5, -19)
+Avatar.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+Avatar.BorderSizePixel = 0
+Avatar.Parent = UserProfile
+Instance.new("UICorner", Avatar).CornerRadius = UDim.new(1, 0) -- cercle
+
+-- Thumbnail de ton avatar
+local success, content = pcall(function()
+    return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+end)
+if success then
+    Avatar.Image = content
+else
+    Avatar.Image = "rbxassetid://0"
+end
+
+-- DisplayName
+local DisplayNameLabel = Instance.new("TextLabel")
+DisplayNameLabel.Size = UDim2.new(1, -60, 0, 20)
+DisplayNameLabel.Position = UDim2.new(0, 54, 0, 7)
+DisplayNameLabel.BackgroundTransparency = 1
+DisplayNameLabel.Text = LocalPlayer.DisplayName
+DisplayNameLabel.TextColor3 = Color3.fromRGB(240, 240, 255)
+DisplayNameLabel.Font = Enum.Font.GothamBold
+DisplayNameLabel.TextSize = 14
+DisplayNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+DisplayNameLabel.Parent = UserProfile
+
+-- @Username
+local UsernameLabel = Instance.new("TextLabel")
+UsernameLabel.Size = UDim2.new(1, -60, 0, 18)
+UsernameLabel.Position = UDim2.new(0, 54, 0, 27)
+UsernameLabel.BackgroundTransparency = 1
+UsernameLabel.Text = "@" .. LocalPlayer.Name
+UsernameLabel.TextColor3 = Color3.fromRGB(140, 140, 170)
+UsernameLabel.Font = Enum.Font.Gotham
+UsernameLabel.TextSize = 12
+UsernameLabel.TextXAlignment = Enum.TextXAlignment.Left
+UsernameLabel.Parent = UserProfile
+
+-- Tabs (décalés un peu plus bas)
 local TabBar = Instance.new("Frame")
 TabBar.Size = UDim2.new(1, -16, 0, 32)
-TabBar.Position = UDim2.new(0, 8, 0, 46)
+TabBar.Position = UDim2.new(0, 8, 0, 106)
 TabBar.BackgroundTransparency = 1
 TabBar.Parent = Main
 
@@ -533,8 +626,8 @@ local function CreateTab(name)
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
     local page = Instance.new("ScrollingFrame")
-    page.Size = UDim2.new(1, -16, 1, -90)
-    page.Position = UDim2.new(0, 8, 0, 84)
+    page.Size = UDim2.new(1, -16, 1, -150)
+    page.Position = UDim2.new(0, 8, 0, 144)
     page.BackgroundTransparency = 1
     page.ScrollBarThickness = 3
     page.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
@@ -950,6 +1043,22 @@ CreateToggle(VisualPage, "Gun Cham", false, function(v)
     end
 end)
 
+CreateToggle(VisualPage, "Name ESP", false, function(v)
+    Config.NameESP = v
+    if v then
+        Connections.NameESP = RunService.Heartbeat:Connect(function()
+            for _, player in pairs(Players:GetPlayers()) do
+                if player.Character then
+                    createUsernameTag(player)
+                end
+            end
+        end)
+    else
+        if Connections.NameESP then Connections.NameESP:Disconnect() end
+        DestroyNameESP()
+    end
+end)
+
 --======== TP PAGE ========--
 CreateButton(TPPage, "TP Lobby", function()
     for _, folder in pairs(workspace:GetChildren()) do
@@ -1088,7 +1197,7 @@ local function RefreshPlayerList()
             nameLabel.Size = UDim2.new(1, -35, 1, 0)
             nameLabel.Position = UDim2.new(0, 30, 0, 0)
             nameLabel.BackgroundTransparency = 1
-            nameLabel.Text = player.Name
+            nameLabel.Text = player.DisplayName .. "  (@" .. player.Name .. ")"
             nameLabel.TextColor3 = Color3.fromRGB(220, 220, 235)
             nameLabel.Font = Enum.Font.Gotham
             nameLabel.TextSize = 13
