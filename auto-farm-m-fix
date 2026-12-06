@@ -1,0 +1,304 @@
+-- AutoFarm Coins (GUI ON/OFF) - Version plus stable
+-- Compatible Murder Mystery 2
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local Character, Humanoid, HRP
+
+-- ====================== CONFIG ======================
+local Config = {
+	Speed = 23,              -- Vitesse de déplacement
+	Height = 1.7,            -- Hauteur au-dessus de la pièce
+	MaxDistance = 350,       -- Distance max de recherche
+	TouchRange = 4.8,        -- Distance pour forcer le touch
+	RefreshRate = 0.7,
+}
+
+-- ====================== STATE ======================
+local Enabled = false
+local Connections = {}
+local CurrentTween = nil
+local LastCoin = nil
+
+-- ====================== UTILS ======================
+local function updateCharacter()
+	Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+	Humanoid = Character:WaitForChild("Humanoid")
+	HRP = Character:WaitForChild("HumanoidRootPart")
+end
+
+local function isAlive()
+	return Humanoid and Humanoid.Health > 0 and HRP and HRP.Parent
+end
+
+local function getCoinContainer()
+	for _, model in ipairs(workspace:GetChildren()) do
+		if model:IsA("Model") and not string.find(string.lower(model.Name), "lobby") then
+			local container = model:FindFirstChild("CoinContainer")
+			if container then
+				return container
+			end
+		end
+	end
+	return nil
+end
+
+local function isValidCoin(coin)
+	if not coin or not coin.Parent then return false end
+	if coin.Name ~= "Coin_Server" then return false end
+	if coin:GetAttribute("Collected") == true then return false end
+	if not coin:FindFirstChild("TouchInterest") and not coin:FindFirstChildWhichIsA("TouchTransmitter") then
+		return false
+	end
+	return true
+end
+
+local function getCoinPosition(coin)
+	local visual = coin:FindFirstChild("CoinVisual")
+	return visual and visual.Position or coin.Position
+end
+
+-- ====================== BODY VELOCITY ======================
+local function addBodyVelocity()
+	if not HRP then return end
+	if HRP:FindFirstChild("AF_BV") then return end
+
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "AF_BV"
+	bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+	bv.Velocity = Vector3.zero
+	bv.Parent = HRP
+end
+
+local function removeBodyVelocity()
+	if HRP then
+		local bv = HRP:FindFirstChild("AF_BV")
+		if bv then bv:Destroy() end
+	end
+end
+
+-- ====================== DÉPLACEMENT ======================
+local function goTo(coin)
+	if not isAlive() or not isValidCoin(coin) then return end
+
+	local pos = getCoinPosition(coin)
+	local targetCFrame = CFrame.new(pos + Vector3.new(0, Config.Height, 0))
+	local distance = (HRP.Position - pos).Magnitude
+	local duration = math.clamp(distance / Config.Speed, 0.25, 4.2)
+
+	if CurrentTween then
+		CurrentTween:Cancel()
+		CurrentTween = nil
+	end
+
+	addBodyVelocity()
+
+	local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+	CurrentTween = TweenService:Create(HRP, tweenInfo, {CFrame = targetCFrame})
+	CurrentTween:Play()
+
+	local startTime = tick()
+	while CurrentTween and CurrentTween.PlaybackState == Enum.PlaybackState.Playing do
+		if not Enabled or not isAlive() or not isValidCoin(coin) then
+			CurrentTween:Cancel()
+			break
+		end
+
+		-- Force collect si on est proche
+		if (HRP.Position - pos).Magnitude <= Config.TouchRange then
+			pcall(function()
+				firetouchinterest(coin, HRP, 0)
+				task.wait(0.05)
+				firetouchinterest(coin, HRP, 1)
+			end)
+		end
+
+		if tick() - startTime > duration + 1 then
+			break
+		end
+		task.wait()
+	end
+
+	CurrentTween = nil
+end
+
+-- ====================== RECHERCHE PIÈCE ======================
+local function getNearestCoin()
+	local container = getCoinContainer()
+	if not container or not isAlive() then return nil end
+
+	local nearest = nil
+	local nearestDist = Config.MaxDistance
+
+	for _, coin in ipairs(container:GetChildren()) do
+		if isValidCoin(coin) then
+			local dist = (HRP.Position - getCoinPosition(coin)).Magnitude
+			if dist < nearestDist then
+				nearestDist = dist
+				nearest = coin
+			end
+		end
+	end
+
+	return nearest
+end
+
+-- ====================== START / STOP ======================
+local function startAutoFarm()
+	if Enabled then return end
+	Enabled = true
+	updateCharacter()
+
+	table.insert(Connections, LocalPlayer.CharacterAdded:Connect(function()
+		task.wait(0.5)
+		updateCharacter()
+	end))
+
+	-- Boucle principale
+	table.insert(Connections, task.spawn(function()
+		while Enabled do
+			if isAlive() then
+				local coin = getNearestCoin()
+
+				if coin and coin ~= LastCoin then
+					LastCoin = coin
+					goTo(coin)
+				else
+					task.wait(0.35)
+				end
+			else
+				task.wait(0.6)
+			end
+			task.wait(0.05)
+		end
+	end))
+end
+
+local function stopAutoFarm()
+	if not Enabled then return end
+	Enabled = false
+
+	if CurrentTween then
+		CurrentTween:Cancel()
+		CurrentTween = nil
+	end
+
+	removeBodyVelocity()
+	LastCoin = nil
+
+	for _, conn in ipairs(Connections) do
+		if typeof(conn) == "RBXScriptConnection" then
+			conn:Disconnect()
+		elseif typeof(conn) == "thread" then
+			pcall(task.cancel, conn)
+		end
+	end
+	table.clear(Connections)
+end
+
+-- ====================== GUI ======================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AutoFarmGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.fromOffset(170, 78)
+Frame.Position = UDim2.fromScale(0.5, 0.82)
+Frame.AnchorPoint = Vector2.new(0.5, 0.5)
+Frame.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+Frame.BorderSizePixel = 0
+Frame.Parent = ScreenGui
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 12)
+UICorner.Parent = Frame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 26)
+Title.BackgroundTransparency = 1
+Title.Text = "AutoFarm Coins"
+Title.TextColor3 = Color3.fromRGB(240, 240, 240)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.Parent = Frame
+
+local Button = Instance.new("TextButton")
+Button.Size = UDim2.new(0.86, 0, 0, 34)
+Button.Position = UDim2.new(0.07, 0, 0.42, 0)
+Button.BackgroundColor3 = Color3.fromRGB(170, 45, 45)
+Button.Text = "DÉSACTIVÉ"
+Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+Button.Font = Enum.Font.GothamBold
+Button.TextSize = 15
+Button.Parent = Frame
+
+local BtnCorner = Instance.new("UICorner")
+BtnCorner.CornerRadius = UDim.new(0, 8)
+BtnCorner.Parent = Button
+
+-- Drag du GUI
+local dragging = false
+local dragStart, startPos
+
+local function startDrag(input)
+	dragging = true
+	dragStart = input.Position
+	startPos = Frame.Position
+end
+
+local function endDrag()
+	dragging = false
+end
+
+Button.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		startDrag(input)
+	end
+end)
+
+Button.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		endDrag()
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		Frame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+-- Bouton ON / OFF
+Button.MouseButton1Click:Connect(function()
+	if Enabled then
+		stopAutoFarm()
+		Button.Text = "DÉSACTIVÉ"
+		Button.BackgroundColor3 = Color3.fromRGB(170, 45, 45)
+	else
+		startAutoFarm()
+		Button.Text = "ACTIVÉ"
+		Button.BackgroundColor3 = Color3.fromRGB(40, 155, 70)
+	end
+end)
+
+-- Sécurité si le personnage meurt
+LocalPlayer.CharacterRemoving:Connect(function()
+	if Enabled then
+		stopAutoFarm()
+		Button.Text = "DÉSACTIVÉ"
+		Button.BackgroundColor3 = Color3.fromRGB(170, 45, 45)
+	end
+end)
+
+print("✅ AutoFarm chargé - Clique sur le bouton pour activer")
