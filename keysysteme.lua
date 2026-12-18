@@ -106,7 +106,7 @@ local function verifyKey(key)
 
     local success, response = pcall(function()
         return request({
-            Url = "https://roblox-key-system-69pk.onrender.com/api/roblox/verify",
+            Url = "https://pijjrlznfpbfztmjtmce.supabase.co/functions/v1/verify-key",
             Method = "POST",
             Headers = {
                 ["Content-Type"] = "application/json"
