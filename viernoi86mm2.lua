@@ -30,7 +30,6 @@ local BodyGyro, BodyVelocity
 
 local Config = {
     AutoFarm = false,
-    UndergroundFarm = false,
     FarmMode = "Nearest",
     AutoGrab = false,
     DodgeKnife = false,
@@ -52,26 +51,19 @@ local Config = {
     AntiAFK = false
 }
 
--- ====================== AUTOFARM + UNDERGROUND ======================
+-- ====================== NOUVEL AUTOFARM STABLE ======================
 local AF = {
     Speed = 23,
     Height = 1.7,
-    UndergroundOffset = 4, -- Juste sous le sol
     MaxDistance = 350,
-    TouchRange = 6.5,
+    TouchRange = 4.8,
     Enabled = false,
     Connections = {},
     CurrentTween = nil,
     LastCoin = nil,
     Character = nil,
     Humanoid = nil,
-    HRP = nil,
-    Platform = nil,
-    PlatformY = nil,
-    FallThreshold = nil,
-    PlatformActive = false,
-    PlatformConn = nil,
-    OriginalCollisions = {}
+    HRP = nil
 }
 
 local function AF_UpdateCharacter()
@@ -82,47 +74,6 @@ end
 
 local function AF_IsAlive()
     return AF.Humanoid and AF.Humanoid.Health > 0 and AF.HRP and AF.HRP.Parent
-end
-
-local function AF_SetInvisible(state)
-    if not AF.Character then return end
-    for _, part in pairs(AF.Character:GetDescendants()) do
-        if part:IsA("BasePart") then
-            -- Garde les collisions normales : la plateforme doit pouvoir retenir le personnage.
-            part.Transparency = state and 1 or 0
-        elseif part:IsA("Decal") or part:IsA("Texture") then
-            part.Transparency = state and 1 or 0
-        end
-    end
-    for _, acc in pairs(AF.Character:GetChildren()) do
-        if acc:IsA("Accessory") and acc:FindFirstChild("Handle") then
-            acc.Handle.Transparency = state and 1 or 0
-        end
-    end
-end
-
--- Noclip temporaire réservé à l'autofarm underground.
--- Les anciennes collisions sont mémorisées pour pouvoir être restaurées.
-local function AF_SetNoclip(state)
-    if not AF.Character then return end
-
-    if state then
-        for _, part in ipairs(AF.Character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                if AF.OriginalCollisions[part] == nil then
-                    AF.OriginalCollisions[part] = part.CanCollide
-                end
-                part.CanCollide = false
-            end
-        end
-    else
-        for part, oldValue in pairs(AF.OriginalCollisions) do
-            if part and part.Parent then
-                part.CanCollide = oldValue
-            end
-        end
-        table.clear(AF.OriginalCollisions)
-    end
 end
 
 local function AF_GetCoinContainer()
@@ -173,15 +124,9 @@ local function AF_GoTo(coin)
     if not AF_IsAlive() or not AF_IsValidCoin(coin) then return end
 
     local pos = AF_GetCoinPosition(coin)
-    -- L'autofarm continue à sa hauteur underground normale.
-    -- La plateforme de sécurité ne modifie pas la trajectoire tant qu'il n'y a pas de chute.
-    local targetY = Config.UndergroundFarm
-        and (pos.Y - AF.UndergroundOffset)
-        or (pos.Y + AF.Height)
-    local targetCFrame = CFrame.new(pos.X, targetY, pos.Z)
-
-    local distance = (AF.HRP.Position - Vector3.new(pos.X, AF.HRP.Position.Y, pos.Z)).Magnitude
-    local duration = math.clamp(distance / AF.Speed, 0.2, 3.8)
+    local targetCFrame = CFrame.new(pos + Vector3.new(0, AF.Height, 0))
+    local distance = (AF.HRP.Position - pos).Magnitude
+    local duration = math.clamp(distance / AF.Speed, 0.25, 4.2)
 
     if AF.CurrentTween then
         AF.CurrentTween:Cancel()
@@ -201,16 +146,16 @@ local function AF_GoTo(coin)
             break
         end
 
-        local horizontalDist = (Vector3.new(AF.HRP.Position.X, 0, AF.HRP.Position.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude
-        if horizontalDist <= AF.TouchRange then
+        -- Force collect si proche
+        if (AF.HRP.Position - pos).Magnitude <= AF.TouchRange then
             pcall(function()
                 firetouchinterest(coin, AF.HRP, 0)
-                task.wait(0.04)
+                task.wait(0.05)
                 firetouchinterest(coin, AF.HRP, 1)
             end)
         end
 
-        if tick() - startTime > duration + 1.2 then
+        if tick() - startTime > duration + 1 then
             break
         end
         task.wait()
@@ -227,8 +172,7 @@ local function AF_GetNearestCoin()
 
     for _, coin in ipairs(container:GetChildren()) do
         if AF_IsValidCoin(coin) then
-            local coinPos = AF_GetCoinPosition(coin)
-            local dist = (Vector3.new(AF.HRP.Position.X, 0, AF.HRP.Position.Z) - Vector3.new(coinPos.X, 0, coinPos.Z)).Magnitude
+            local dist = (AF.HRP.Position - AF_GetCoinPosition(coin)).Magnitude
             if dist < nearestDist then
                 nearestDist = dist
                 nearest = coin
@@ -238,112 +182,24 @@ local function AF_GetNearestCoin()
     return nearest
 end
 
--- ====================== PLATEFORME SOUS LES PIEDS (UNDERGROUND) ======================
-local function AF_CreatePlatform()
-    if not AF.HRP or not AF.HRP.Parent then return end
-
-    -- Seuil de sécurité : la plateforme ne s'active que si le personnage
-    -- tombe nettement plus bas que sa hauteur underground habituelle.
-    AF.FallThreshold = AF.HRP.Position.Y - 30
-    AF.PlatformY = nil
-    AF.PlatformActive = false
-
-    if AF.PlatformConn then
-        AF.PlatformConn:Disconnect()
-        AF.PlatformConn = nil
-    end
-    if AF.Platform then
-        AF.Platform:Destroy()
-        AF.Platform = nil
-    end
-
-    local p = Instance.new("Part")
-    p.Name = "AF_SafetyPlatform"
-    p.Size = Vector3.new(14, 1, 14)
-    p.Anchored = true
-    p.CanCollide = false
-    p.CanQuery = false
-    p.CanTouch = false
-    p.Transparency = 1
-    p.Parent = workspace
-    AF.Platform = p
-
-    AF_SetNoclip(true)
-
-    AF.PlatformConn = RunService.Heartbeat:Connect(function()
-        if not AF.Enabled or not Config.UndergroundFarm
-            or not AF.Platform or not AF.Platform.Parent
-            or not AF.HRP or not AF.HRP.Parent then
-            return
-        end
-
-        local hrpPos = AF.HRP.Position
-
-        -- Noclip tant que le personnage farm normalement sous le sol.
-        -- Dès que la plateforme de sécurité s'active, on restaure les collisions
-        -- pour que le personnage puisse réellement être rattrapé.
-        if not AF.PlatformActive then
-            AF_SetNoclip(true)
-        end
-
-        -- Activation unique au moment où le personnage descend trop bas.
-        if not AF.PlatformActive and AF.FallThreshold and hrpPos.Y < AF.FallThreshold then
-            AF.PlatformActive = true
-            AF_SetNoclip(false)
-            AF.PlatformY = hrpPos.Y - 4.5
-            AF.Platform.CanCollide = true
-            AF.Platform.Transparency = 0.25
-        end
-
-        -- Une fois activée, la plateforme reste à hauteur fixe :
-        -- elle suit seulement le joueur horizontalement pour le rattraper.
-        if AF.PlatformActive and AF.PlatformY then
-            AF.Platform.CFrame = CFrame.new(hrpPos.X, AF.PlatformY, hrpPos.Z)
-        end
-    end)
-end
-
-local function AF_RemovePlatform()
-    AF_SetNoclip(false)
-
-    if AF.PlatformConn then
-        AF.PlatformConn:Disconnect()
-        AF.PlatformConn = nil
-    end
-    if AF.Platform then
-        AF.Platform:Destroy()
-        AF.Platform = nil
-    end
-    AF.PlatformY = nil
-    AF.FallThreshold = nil
-    AF.PlatformActive = false
-end
--- ====================== FIN PLATEFORME ======================
-
 local function StartAutoFarm()
     if AF.Enabled then return end
     AF.Enabled = true
     AF_UpdateCharacter()
 
-    if Config.UndergroundFarm then
-        AF_SetInvisible(true)
-        AF_CreatePlatform()
-    end
-
+    -- Se relance automatiquement après la mort
     table.insert(AF.Connections, LocalPlayer.CharacterAdded:Connect(function()
-        task.wait(0.7)
+        task.wait(0.6)
         if AF.Enabled then
             AF_UpdateCharacter()
-            if Config.UndergroundFarm then
-                AF_SetInvisible(true)
-                AF_CreatePlatform()
-            end
         end
     end))
 
+    -- Boucle principale
     table.insert(AF.Connections, task.spawn(function()
         while AF.Enabled do
             if AF_IsAlive() then
+                -- Gestion Auto Reset (bag full)
                 local role = roles[LocalPlayer.Name]
                 if role then
                     local coins = tonumber(role.Coins) or 0
@@ -359,16 +215,12 @@ local function StartAutoFarm()
                     else
                         hasResetThisBag = false
 
-                        if Config.UndergroundFarm then
-                            AF_SetInvisible(true)
-                        end
-
                         local coin = AF_GetNearestCoin()
                         if coin and coin ~= AF.LastCoin then
                             AF.LastCoin = coin
                             AF_GoTo(coin)
                         else
-                            task.wait(0.25)
+                            task.wait(0.3)
                         end
                     end
                 else
@@ -377,7 +229,7 @@ local function StartAutoFarm()
             else
                 task.wait(0.5)
             end
-            task.wait(0.04)
+            task.wait(0.05)
         end
     end))
 end
@@ -392,8 +244,6 @@ local function StopAutoFarm()
     end
 
     AF_RemoveBodyVelocity()
-    AF_RemovePlatform()
-    AF_SetInvisible(false)
     AF.LastCoin = nil
 
     for _, conn in ipairs(AF.Connections) do
@@ -405,7 +255,7 @@ local function StopAutoFarm()
     end
     table.clear(AF.Connections)
 end
--- ====================== FIN AUTOFARM ======================
+-- ====================== FIN NOUVEL AUTOFARM ======================
 
 --// Utils
 local function Notify(text)
@@ -471,6 +321,22 @@ local function tween_teleport(cf, speed)
     local time = math.clamp(dist / speed, 0.15, 3.8)
     currentTween = TweenService:Create(hrp, TweenInfo.new(time, Enum.EasingStyle.Linear), {CFrame = cf})
     currentTween:Play()
+end
+
+local function BodyVelocityControl(state)
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if state then
+        if not hrp:FindFirstChild("BodyVelocity") then
+            local bv = Instance.new("BodyVelocity")
+            bv.Name = "BodyVelocity"
+            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+            bv.Velocity = Vector3.zero
+            bv.Parent = hrp
+        end
+    else
+        if hrp:FindFirstChild("BodyVelocity") then hrp.BodyVelocity:Destroy() end
+    end
 end
 
 local function isPlayerVisible(player)
@@ -705,6 +571,7 @@ local function ManageChams()
     end
 end
 
+-- Name ESP
 local function createUsernameTag(player)
     if player == LocalPlayer then return end
     local character = player.Character
@@ -764,6 +631,7 @@ local stroke = Instance.new("UIStroke", Main)
 stroke.Color = Color3.fromRGB(40, 40, 55)
 stroke.Thickness = 1.2
 
+-- Title
 local TitleBar = Instance.new("Frame")
 TitleBar.Size = UDim2.new(1, 0, 0, 40)
 TitleBar.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
@@ -807,11 +675,11 @@ Close.MouseButton1Click:Connect(function()
     Flying = false
     StopFly()
     StopAutoFarm()
-    AF_RemovePlatform()
     DestroyNameESP()
     ScreenGui:Destroy()
 end)
 
+-- ========== USER PROFILE ==========
 local UserProfile = Instance.new("Frame")
 UserProfile.Size = UDim2.new(1, -16, 0, 52)
 UserProfile.Position = UDim2.new(0, 8, 0, 46)
@@ -859,6 +727,7 @@ UsernameLabel.TextSize = 12
 UsernameLabel.TextXAlignment = Enum.TextXAlignment.Left
 UsernameLabel.Parent = UserProfile
 
+-- Tabs
 local TabBar = Instance.new("Frame")
 TabBar.Size = UDim2.new(1, -16, 0, 32)
 TabBar.Position = UDim2.new(0, 8, 0, 106)
@@ -1011,6 +880,7 @@ local function CreateSlider(parent, name, min, max, default, callback)
     end)
 end
 
+-- Create Pages
 local MainPage = CreateTab("Main")
 local CombatPage = CreateTab("Combat")
 local MovePage = CreateTab("Move")
@@ -1018,6 +888,7 @@ local VisualPage = CreateTab("Visual")
 local TPPage = CreateTab("TP")
 local FlingPage = CreateTab("Fling")
 
+-- Open first tab
 Pages["Main"].Button.BackgroundColor3 = Color3.fromRGB(70, 90, 200)
 Pages["Main"].Button.TextColor3 = Color3.fromRGB(255, 255, 255)
 Pages["Main"].Page.Visible = true
@@ -1030,20 +901,6 @@ CreateToggle(MainPage, "Auto Farm", false, function(v)
         StartAutoFarm()
     else
         StopAutoFarm()
-    end
-end)
-
-CreateToggle(MainPage, "Underground Farm", false, function(v)
-    Config.UndergroundFarm = v
-    if AF.Enabled then
-        if v then
-            AF_SetInvisible(true)
-            AF_CreatePlatform()
-        else
-            AF_SetNoclip(false)
-            AF_SetInvisible(false)
-            AF_RemovePlatform()
-        end
     end
 end)
 
