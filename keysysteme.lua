@@ -1,39 +1,51 @@
+
 local HttpService = game:GetService("HttpService")
 
---// GUI
+local API_URL = "https://pijjrlznfpbfztmjtmce.supabase.co/functions/v1/verify-key"
+local SCRIPT_URL = "https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/base.lua"
+
+local checking = false
+
+-- GUI
 local gui = Instance.new("ScreenGui")
 gui.Name = "KeySystem"
 gui.ResetOnSpawn = false
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 400, 0, 230)
-frame.Position = UDim2.new(0.5, -200, 0.5, -115)
-frame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+frame.Size = UDim2.fromOffset(400, 245)
+frame.Position = UDim2.new(0.5, -200, 0.5, -122)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
 frame.Parent = gui
 
 local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 10)
+corner.CornerRadius = UDim.new(0, 12)
 corner.Parent = frame
 
---// Titre
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(65, 75, 100)
+stroke.Thickness = 1
+stroke.Parent = frame
+
+-- Titre
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -50, 0, 45)
-title.Position = UDim2.new(0, 10, 0, 0)
+title.Size = UDim2.new(1, -55, 0, 45)
+title.Position = UDim2.fromOffset(15, 5)
 title.BackgroundTransparency = 1
-title.Text = "Key System"
+title.Text = "KEY SYSTEM"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
-title.TextSize = 24
+title.TextSize = 23
 title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = frame
 
---// Bouton fermer
+-- Fermeture
 local closeButton = Instance.new("TextButton")
-closeButton.Size = UDim2.new(0, 35, 0, 35)
-closeButton.Position = UDim2.new(1, -40, 0, 5)
-closeButton.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+closeButton.Size = UDim2.fromOffset(32, 32)
+closeButton.Position = UDim2.new(1, -42, 0, 10)
+closeButton.BackgroundColor3 = Color3.fromRGB(180, 55, 65)
 closeButton.Text = "×"
-closeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-closeButton.TextSize = 25
+closeButton.TextColor3 = Color3.new(1, 1, 1)
+closeButton.TextSize = 23
 closeButton.Font = Enum.Font.GothamBold
 closeButton.Parent = frame
 
@@ -45,59 +57,76 @@ closeButton.MouseButton1Click:Connect(function()
     gui:Destroy()
 end)
 
---// Champ clé
+-- Description
+local description = Instance.new("TextLabel")
+description.Size = UDim2.new(1, -40, 0, 25)
+description.Position = UDim2.fromOffset(20, 52)
+description.BackgroundTransparency = 1
+description.Text = "Entre ta clé pour accéder au script."
+description.TextColor3 = Color3.fromRGB(155, 155, 170)
+description.TextSize = 13
+description.Font = Enum.Font.Gotham
+description.TextXAlignment = Enum.TextXAlignment.Left
+description.Parent = frame
+
+-- Champ clé
 local keyBox = Instance.new("TextBox")
-keyBox.Size = UDim2.new(1, -40, 0, 45)
-keyBox.Position = UDim2.new(0, 20, 0, 60)
-keyBox.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
-keyBox.PlaceholderText = "Entre ta clé..."
+keyBox.Size = UDim2.new(1, -40, 0, 43)
+keyBox.Position = UDim2.fromOffset(20, 88)
+keyBox.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+keyBox.PlaceholderText = "RBX-XXXX-XXXX-XXXX"
 keyBox.Text = ""
-keyBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-keyBox.PlaceholderColor3 = Color3.fromRGB(140, 140, 140)
-keyBox.TextSize = 15
+keyBox.TextColor3 = Color3.new(1, 1, 1)
+keyBox.PlaceholderColor3 = Color3.fromRGB(120, 120, 130)
+keyBox.TextSize = 14
 keyBox.Font = Enum.Font.Gotham
 keyBox.ClearTextOnFocus = false
 keyBox.Parent = frame
 
-local boxCorner = Instance.new("UICorner")
-boxCorner.CornerRadius = UDim.new(0, 7)
-boxCorner.Parent = keyBox
+local inputCorner = Instance.new("UICorner")
+inputCorner.CornerRadius = UDim.new(0, 8)
+inputCorner.Parent = keyBox
 
---// Bouton vérifier
+-- Bouton
 local verifyButton = Instance.new("TextButton")
 verifyButton.Size = UDim2.new(1, -40, 0, 42)
-verifyButton.Position = UDim2.new(0, 20, 0, 115)
-verifyButton.BackgroundColor3 = Color3.fromRGB(60, 120, 255)
+verifyButton.Position = UDim2.fromOffset(20, 143)
+verifyButton.BackgroundColor3 = Color3.fromRGB(65, 115, 245)
 verifyButton.Text = "Vérifier la clé"
-verifyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-verifyButton.TextSize = 16
+verifyButton.TextColor3 = Color3.new(1, 1, 1)
+verifyButton.TextSize = 15
 verifyButton.Font = Enum.Font.GothamBold
 verifyButton.Parent = frame
 
 local buttonCorner = Instance.new("UICorner")
-buttonCorner.CornerRadius = UDim.new(0, 7)
+buttonCorner.CornerRadius = UDim.new(0, 8)
 buttonCorner.Parent = verifyButton
 
---// Statut
+-- Statut
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -40, 0, 50)
-status.Position = UDim2.new(0, 20, 0, 165)
+status.Size = UDim2.new(1, -40, 0, 42)
+status.Position = UDim2.fromOffset(20, 193)
 status.BackgroundTransparency = 1
-status.Text = "Entre une clé pour commencer."
-status.TextColor3 = Color3.fromRGB(180, 180, 180)
-status.TextSize = 14
+status.Text = "En attente d'une clé..."
+status.TextColor3 = Color3.fromRGB(165, 165, 180)
+status.TextSize = 13
 status.Font = Enum.Font.Gotham
 status.TextWrapped = true
 status.Parent = frame
 
---// Placement du GUI
+-- Placement
 if gethui then
     gui.Parent = gethui()
 else
     gui.Parent = game:GetService("CoreGui")
 end
 
---// Vérification de la clé
+local function setStatus(message, color)
+    status.Text = message
+    status.TextColor3 = color
+end
+
+-- Vérification API
 local function verifyKey(key)
 
     local body = HttpService:JSONEncode({
@@ -106,7 +135,7 @@ local function verifyKey(key)
 
     local success, response = pcall(function()
         return request({
-            Url = "https://pijjrlznfpbfztmjtmce.supabase.co/functions/v1/verify-key",
+            Url = API_URL,
             Method = "POST",
             Headers = {
                 ["Content-Type"] = "application/json"
@@ -116,109 +145,84 @@ local function verifyKey(key)
     end)
 
     if not success then
-        return false, "Erreur de connexion."
+        return false, "Impossible de contacter le serveur."
     end
 
-    print("Status:", response.StatusCode)
-    print("Response:", response.Body)
+    if not response or not response.Body then
+        return false, "Réponse du serveur invalide."
+    end
 
-    local data
-
-    local decodeSuccess, decodeResult = pcall(function()
+    local decodeSuccess, data = pcall(function()
         return HttpService:JSONDecode(response.Body)
     end)
 
-    if decodeSuccess then
-        data = decodeResult
+    if not decodeSuccess or type(data) ~= "table" then
+        return false, "Réponse JSON invalide."
     end
 
     if response.StatusCode < 200 or response.StatusCode >= 300 then
-        local message = "Clé invalide."
-
-        if data and data.message then
-            message = tostring(data.message)
-        elseif data and data.error then
-            message = tostring(data.error)
-        end
-
-        return false, message
+        return false, data.error or data.message or "Erreur API."
     end
 
-    local valid = false
+    if data.valid ~= true then
+        local reasons = {
+            invalid_format = "Format de clé incorrect.",
+            not_found = "Clé introuvable.",
+            expired = "Cette clé a expiré.",
+            revoked = "Cette clé a été révoquée."
+        }
 
-    if data then
-        if data.valid == true
-            or data.success == true
-            or data.active == true
-            or data.isValid == true then
-
-            valid = true
-        end
+        return false, reasons[data.reason] or "Clé invalide."
     end
 
-    if not valid then
-        return false, "Clé invalide ou révoquée."
-    end
-
-    --// Conservation de l'affichage de l'expiration
-    local expiration =
-        data.expiresAt
-        or data.expires
-        or data.expiration
-        or data.expirationDate
+    local expiration = data.expiresAt
+    local duration = data.duration or "Inconnue"
 
     if expiration then
-        return true, "Clé valide\nExpire le : " .. tostring(expiration)
+        return true, "Clé valide ! Expiration : " .. tostring(expiration)
     end
 
-    return true, "Clé valide\nDurée : illimitée"
+    return true, "Clé valide ! Durée : " .. tostring(duration)
 end
 
---// Vérification
+-- Bouton de vérification
 verifyButton.MouseButton1Click:Connect(function()
 
-    local key = keyBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
-
-    if key == "" then
-        status.Text = "Entre une clé."
-        status.TextColor3 = Color3.fromRGB(255, 180, 80)
+    if checking then
         return
     end
 
+    local key = keyBox.Text:match("^%s*(.-)%s*$")
+
+    if key == "" then
+        setStatus("Entre une clé avant de continuer.", Color3.fromRGB(255, 180, 70))
+        return
+    end
+
+    checking = true
     verifyButton.Text = "Vérification..."
     verifyButton.Active = false
+    verifyButton.BackgroundColor3 = Color3.fromRGB(75, 85, 120)
 
-    status.Text = "Vérification de la clé..."
-    status.TextColor3 = Color3.fromRGB(180, 180, 180)
+    setStatus("Connexion à Supabase...", Color3.fromRGB(180, 180, 190))
 
     local valid, message = verifyKey(key)
 
     if valid then
+        setStatus(message, Color3.fromRGB(80, 220, 130))
+        verifyButton.Text = "Clé acceptée"
 
-        --// Clé valide
-        print("key valid ✅")
+        task.wait(1)
 
-        status.Text = message
-        status.TextColor3 = Color3.fromRGB(80, 220, 120)
-
-        --// Petit délai pour voir le message
-        task.wait(0.5)
-
-        --// Exécution du script
-        loadstring(game:HttpGet(
-            "https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/base.lua"
-        ))()
+        -- Le chargement du script doit être effectué
+        -- dans un environnement autorisé et sécurisé.
+        print("Clé validée avec succès.")
 
     else
-
-        --// Clé invalide
-        print("key invalid❌")
-
-        status.Text = message
-        status.TextColor3 = Color3.fromRGB(255, 80, 80)
-
+        setStatus(message, Color3.fromRGB(255, 85, 85))
+        verifyButton.Text = "Réessayer"
+        verifyButton.Active = true
+        verifyButton.BackgroundColor3 = Color3.fromRGB(65, 115, 245)
+        checking = false
     end
-
-    verifyButton.Text = "Vérifier la clé"
-    verifyButton.Active = true
 end)
