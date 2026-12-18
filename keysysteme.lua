@@ -208,21 +208,34 @@ verifyButton.MouseButton1Click:Connect(function()
 
     local valid, message = verifyKey(key)
 
-    if valid then
-        setStatus(message, Color3.fromRGB(80, 220, 130))
-        verifyButton.Text = "Clé acceptée"
+   if valid then
+    setStatus(message, Color3.fromRGB(80, 220, 130))
+    verifyButton.Text = "Clé acceptée"
 
-        task.wait(1)
+    print("[KEY SYSTEM] Clé valide !")
+    print("[KEY SYSTEM] Chargement de base.lua...")
 
-        -- Le chargement du script doit être effectué
-        -- dans un environnement autorisé et sécurisé.
-        print("Clé validée avec succès.")
+    task.wait(1)
 
-    else
-        setStatus(message, Color3.fromRGB(255, 85, 85))
-        verifyButton.Text = "Réessayer"
-        verifyButton.Active = true
-        verifyButton.BackgroundColor3 = Color3.fromRGB(65, 115, 245)
-        checking = false
+    gui:Destroy()
+
+    local success, err = pcall(function()
+        loadstring(game:HttpGet(
+            "https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/base.lua"
+        ))()
+    end)
+
+    if not success then
+        warn("[KEY SYSTEM] Erreur de chargement : " .. tostring(err))
     end
+
+else
+    setStatus(message, Color3.fromRGB(255, 85, 85))
+    verifyButton.Text = "Réessayer"
+    verifyButton.Active = true
+    verifyButton.BackgroundColor3 = Color3.fromRGB(65, 115, 245)
+    checking = false
+
+    print("[KEY SYSTEM] Clé invalide : " .. message)
+end
 end)
