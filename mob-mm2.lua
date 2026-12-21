@@ -51,6 +51,218 @@ local Config = {
     ShowSilentAimButton = true
 }
 
+-- ====================== NOUVEL AUTOFARM STABLE ======================
+local AF = {
+    Speed = 23,
+    Height = 1.7,
+    MaxDistance = 350,
+    TouchRange = 4.8,
+    Enabled = false,
+    Connections = {},
+    CurrentTween = nil,
+    LastCoin = nil,
+    Character = nil,
+    Humanoid = nil,
+    HRP = nil
+}
+
+local function AF_UpdateCharacter()
+    AF.Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    AF.Humanoid = AF.Character:WaitForChild("Humanoid")
+    AF.HRP = AF.Character:WaitForChild("HumanoidRootPart")
+end
+
+local function AF_IsAlive()
+    return AF.Humanoid and AF.Humanoid.Health > 0 and AF.HRP and AF.HRP.Parent
+end
+
+local function AF_GetCoinContainer()
+    for _, model in ipairs(workspace:GetChildren()) do
+        if model:IsA("Model") and not string.find(string.lower(model.Name), "lobby") then
+            local container = model:FindFirstChild("CoinContainer")
+            if container then
+                return container
+            end
+        end
+    end
+    return nil
+end
+
+local function AF_IsValidCoin(coin)
+    if not coin or not coin.Parent then return false end
+    if coin.Name ~= "Coin_Server" then return false end
+    if coin:GetAttribute("Collected") == true then return false end
+    if not coin:FindFirstChild("TouchInterest") and not coin:FindFirstChildWhichIsA("TouchTransmitter") then
+        return false
+    end
+    return true
+end
+
+local function AF_GetCoinPosition(coin)
+    local visual = coin:FindFirstChild("CoinVisual")
+    return visual and visual.Position or coin.Position
+end
+
+local function AF_AddBodyVelocity()
+    if not AF.HRP then return end
+    if AF.HRP:FindFirstChild("AF_BV") then return end
+    local bv = Instance.new("BodyVelocity")
+    bv.Name = "AF_BV"
+    bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    bv.Velocity = Vector3.zero
+    bv.Parent = AF.HRP
+end
+
+local function AF_RemoveBodyVelocity()
+    if AF.HRP then
+        local bv = AF.HRP:FindFirstChild("AF_BV")
+        if bv then bv:Destroy() end
+    end
+end
+
+local function AF_GoTo(coin)
+    if not AF_IsAlive() or not AF_IsValidCoin(coin) then return end
+
+    local pos = AF_GetCoinPosition(coin)
+    local targetCFrame = CFrame.new(pos + Vector3.new(0, AF.Height, 0))
+    local distance = (AF.HRP.Position - pos).Magnitude
+    local duration = math.clamp(distance / AF.Speed, 0.25, 4.2)
+
+    if AF.CurrentTween then
+        AF.CurrentTween:Cancel()
+        AF.CurrentTween = nil
+    end
+
+    AF_AddBodyVelocity()
+
+    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+    AF.CurrentTween = TweenService:Create(AF.HRP, tweenInfo, {CFrame = targetCFrame})
+    AF.CurrentTween:Play()
+
+    local startTime = tick()
+    while AF.CurrentTween and AF.CurrentTween.PlaybackState == Enum.PlaybackState.Playing do
+        if not AF.Enabled or not AF_IsAlive() or not AF_IsValidCoin(coin) then
+            AF.CurrentTween:Cancel()
+            break
+        end
+
+        -- Force collect si proche
+        if (AF.HRP.Position - pos).Magnitude <= AF.TouchRange then
+            pcall(function()
+                firetouchinterest(coin, AF.HRP, 0)
+                task.wait(0.05)
+                firetouchinterest(coin, AF.HRP, 1)
+            end)
+        end
+
+        if tick() - startTime > duration + 1 then
+            break
+        end
+        task.wait()
+    end
+    AF.CurrentTween = nil
+end
+
+local function AF_GetNearestCoin()
+    local container = AF_GetCoinContainer()
+    if not container or not AF_IsAlive() then return nil end
+
+    local nearest = nil
+    local nearestDist = AF.MaxDistance
+    local valid = {}
+
+    for _, coin in ipairs(container:GetChildren()) do
+        if AF_IsValidCoin(coin) then
+            local dist = (AF.HRP.Position - AF_GetCoinPosition(coin)).Magnitude
+            if dist < nearestDist then
+                nearestDist = dist
+                nearest = coin
+            end
+            table.insert(valid, coin)
+        end
+    end
+
+    if Config.FarmMode == "Randomize" and #valid > 0 then
+        return valid[math.random(1, #valid)]
+    end
+    return nearest
+end
+
+local function StartAutoFarm()
+    if AF.Enabled then return end
+    AF.Enabled = true
+    AF_UpdateCharacter()
+
+    -- Se relance automatiquement après la mort
+    table.insert(AF.Connections, LocalPlayer.CharacterAdded:Connect(function()
+        task.wait(0.6)
+        if AF.Enabled then
+            AF_UpdateCharacter()
+        end
+    end))
+
+    -- Boucle principale
+    table.insert(AF.Connections, task.spawn(function()
+        while AF.Enabled do
+            if AF_IsAlive() then
+                -- Gestion Auto Reset (bag full)
+                local role = roles[LocalPlayer.Name]
+                if role then
+                    local coins = tonumber(role.Coins) or 0
+                    local elite = LocalPlayer:GetAttribute("Elite")
+                    local bagFull = (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+
+                    if bagFull then
+                        if Config.AutoReset and not hasResetThisBag then
+                            hasResetThisBag = true
+                            AF.Humanoid.Health = 0
+                        end
+                        task.wait(0.4)
+                    else
+                        hasResetThisBag = false
+
+                        local coin = AF_GetNearestCoin()
+                        if coin and coin ~= AF.LastCoin then
+                            AF.LastCoin = coin
+                            AF_GoTo(coin)
+                        else
+                            task.wait(0.3)
+                        end
+                    end
+                else
+                    task.wait(0.3)
+                end
+            else
+                task.wait(0.5)
+            end
+            task.wait(0.05)
+        end
+    end))
+end
+
+local function StopAutoFarm()
+    if not AF.Enabled then return end
+    AF.Enabled = false
+
+    if AF.CurrentTween then
+        AF.CurrentTween:Cancel()
+        AF.CurrentTween = nil
+    end
+
+    AF_RemoveBodyVelocity()
+    AF.LastCoin = nil
+
+    for _, conn in ipairs(AF.Connections) do
+        if typeof(conn) == "RBXScriptConnection" then
+            conn:Disconnect()
+        elseif typeof(conn) == "thread" then
+            pcall(task.cancel, conn)
+        end
+    end
+    table.clear(AF.Connections)
+end
+-- ====================== FIN NOUVEL AUTOFARM ======================
+
 --// Utils
 local function Notify(text)
     game:GetService("StarterGui"):SetCore("SendNotification", {
@@ -106,20 +318,6 @@ local function TrackCoinBag()
     return (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
 end
 
-local function CoinAttribute(part)
-    local char = LocalPlayer.Character
-    if not char or not char.PrimaryPart then return false end
-    local dist = (part.Position - char.PrimaryPart.Position).Magnitude
-    if dist <= 4 then
-        pcall(function()
-            firetouchinterest(part, char.HumanoidRootPart, 1)
-            task.wait(0.1)
-            firetouchinterest(part, char.HumanoidRootPart, 0)
-        end)
-    end
-    return part:GetAttribute("Collected") ~= true
-end
-
 local function tween_teleport(cf, speed)
     local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
@@ -129,23 +327,6 @@ local function tween_teleport(cf, speed)
     local time = math.clamp(dist / speed, 0.1, 4)
     currentTween = TweenService:Create(hrp, TweenInfo.new(time, Enum.EasingStyle.Linear), {CFrame = cf})
     currentTween:Play()
-end
-
-local function BodyVelocityControl(state)
-    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    if state then
-        if not hrp:FindFirstChild("BodyVelocity") then
-            local bv = Instance.new("BodyVelocity")
-            bv.Name = "BodyVelocity"
-            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-            bv.Velocity = Vector3.zero
-            bv.Parent = hrp
-        end
-    else
-        local bv = hrp:FindFirstChild("BodyVelocity")
-        if bv then bv:Destroy() end
-    end
 end
 
 local function isPlayerVisible(player)
@@ -345,67 +526,6 @@ local function StopFly()
     if char and char:FindFirstChildOfClass("Humanoid") then
         char:FindFirstChildOfClass("Humanoid").PlatformStand = false
     end
-end
-
-local function findCoin(hrp)
-    local container = TargetModel("CoinContainer")
-    if not container then return end
-    local closest, minDist, valid = nil, math.huge, {}
-    local murdererPos = nil
-    if Murderer then
-        local m = Players:FindFirstChild(Murderer)
-        if m and m.Character and m.Character:FindFirstChild("HumanoidRootPart") then
-            murdererPos = m.Character.HumanoidRootPart.Position
-        end
-    end
-    for _, coin in pairs(container:GetChildren()) do
-        if coin.Name == "Coin_Server" and coin:FindFirstChild("TouchInterest") and CoinAttribute(coin) then
-            local pos = coin:FindFirstChild("CoinVisual") and coin.CoinVisual.Position or coin.Position
-            local dist = (hrp.Position - pos).Magnitude
-            if murdererPos and (pos - murdererPos).Magnitude < 25 then continue end
-            if dist < minDist then minDist = dist closest = coin end
-            table.insert(valid, coin)
-        end
-    end
-    if Config.FarmMode == "Nearest" then return closest
-    else return #valid > 0 and valid[math.random(1, #valid)] or closest end
-end
-
-local function AutoFarmLoop()
-    while Config.AutoFarm and task.wait() do
-        pcall(function()
-            local char = LocalPlayer.Character
-            if not char then return end
-            local hrp = char:FindFirstChild("HumanoidRootPart")
-            local humanoid = char:FindFirstChildOfClass("Humanoid")
-            if not hrp or not humanoid or humanoid.Health <= 0 then return end
-
-            if TrackCoinBag() then
-                if Config.AutoReset and not hasResetThisBag then
-                    hasResetThisBag = true
-                    humanoid.Health = 0
-                end
-                return
-            else
-                hasResetThisBag = false
-            end
-
-            if not IsAlive(LocalPlayer) then return end
-            local coin = findCoin(hrp)
-            if coin then
-                BodyVelocityControl(true)
-                local pos = coin:FindFirstChild("CoinVisual") and coin.CoinVisual.Position or coin.Position
-                local target = CFrame.new(pos + Vector3.new(0, 1.5, 0))
-                local dist = (hrp.Position - pos).Magnitude
-                if dist > 180 then
-                    hrp.CFrame = target * CFrame.new(0, 8, 0)
-                    task.wait(1.2)
-                end
-                tween_teleport(target, 22)
-            end
-        end)
-    end
-    BodyVelocityControl(false)
 end
 
 local function ManageChams()
@@ -949,17 +1069,9 @@ end)
 CreateToggle(MainPage, "Auto Farm", false, function(v)
     Config.AutoFarm = v
     if v then
-        task.spawn(AutoFarmLoop)
-        Connections.NoclipFarm = RunService.Stepped:Connect(function()
-            if LocalPlayer.Character then
-                for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
-                    if part:IsA("BasePart") then part.CanCollide = false end
-                end
-            end
-        end)
+        StartAutoFarm()
     else
-        if Connections.NoclipFarm then Connections.NoclipFarm:Disconnect() Connections.NoclipFarm = nil end
-        BodyVelocityControl(false)
+        StopAutoFarm()
     end
 end)
 
