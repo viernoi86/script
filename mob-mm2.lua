@@ -48,7 +48,7 @@ local Config = {
     AutoReset = false,
     Fly = false,
     AntiAFK = false,
-    ShowSilentAimButton = true -- nouveau
+    ShowSilentAimButton = true
 }
 
 --// Utils
@@ -143,7 +143,8 @@ local function BodyVelocityControl(state)
             bv.Parent = hrp
         end
     else
-        if hrp:FindFirstChild("BodyVelocity") then hrp.BodyVelocity:Destroy() end
+        local bv = hrp:FindFirstChild("BodyVelocity")
+        if bv then bv:Destroy() end
     end
 end
 
@@ -222,14 +223,14 @@ local function SkidFling(TargetPlayer)
 
         if not TCharacter:FindFirstChildWhichIsA("BasePart") then return end
 
-        local FPos = function(BasePart, Pos, Ang)
+        local function FPos(BasePart, Pos, Ang)
             RootPart.CFrame = CFrame.new(BasePart.Position) * Pos * Ang
             Character:SetPrimaryPartCFrame(CFrame.new(BasePart.Position) * Pos * Ang)
             RootPart.Velocity = Vector3.new(9e7, 9e7 * 10, 9e7)
             RootPart.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
         end
 
-        local SFBasePart = function(BasePart)
+        local function SFBasePart(BasePart)
             local TimeToWait = 2.2
             local Time = tick()
             local Angle = 0
@@ -440,124 +441,488 @@ local function ManageChams()
     end
 end
 
---==================== UI MOBILE ====================--
+--==================== UI MOBILE (améliorée) ====================--
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "The cat factory"
+ScreenGui.Name = "TheCatFactory"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.IgnoreGuiInset = true
 ScreenGui.Parent = game:GetService("CoreGui")
 
--- Taille adaptée téléphone
+local function Corner(parent, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r or 10)
+    c.Parent = parent
+    return c
+end
+
+local function Stroke(parent, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.Color = color or Color3.fromRGB(55, 60, 85)
+    s.Thickness = thickness or 1
+    s.Parent = parent
+    return s
+end
+
+local function MakeDraggable(handle, target, onClick)
+    local dragging = false
+    local dragInput = nil
+    local dragStart = nil
+    local startPos = nil
+    local moved = false
+
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            moved = false
+            dragStart = input.Position
+            startPos = target.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                    if onClick and not moved then
+                        onClick()
+                    end
+                end
+            end)
+        end
+    end)
+
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 6 then moved = true end
+            if moved then
+                target.Position = UDim2.new(
+                    startPos.X.Scale, startPos.X.Offset + delta.X,
+                    startPos.Y.Scale, startPos.Y.Offset + delta.Y
+                )
+            end
+        end
+    end)
+end
+
+-- Bouton flottant MENU (ouvrir/fermer + draggable)
+local MenuBtn = Instance.new("TextButton")
+MenuBtn.Name = "MenuBtn"
+MenuBtn.Size = UDim2.new(0, 58, 0, 58)
+MenuBtn.Position = UDim2.new(0, 14, 0.5, -90)
+MenuBtn.BackgroundColor3 = Color3.fromRGB(108, 140, 255)
+MenuBtn.Text = ""
+MenuBtn.AutoButtonColor = false
+MenuBtn.Active = true
+MenuBtn.ZIndex = 60
+MenuBtn.Parent = ScreenGui
+Corner(MenuBtn, 18)
+Stroke(MenuBtn, Color3.fromRGB(175, 195, 255), 2)
+
+local MenuIcon = Instance.new("TextLabel")
+MenuIcon.Size = UDim2.new(1, 0, 0, 34)
+MenuIcon.Position = UDim2.new(0, 0, 0, 6)
+MenuIcon.BackgroundTransparency = 1
+MenuIcon.Text = "☰"
+MenuIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
+MenuIcon.Font = Enum.Font.GothamBold
+MenuIcon.TextSize = 24
+MenuIcon.ZIndex = 61
+MenuIcon.Parent = MenuBtn
+
+local MenuText = Instance.new("TextLabel")
+MenuText.Size = UDim2.new(1, 0, 0, 14)
+MenuText.Position = UDim2.new(0, 0, 1, -18)
+MenuText.BackgroundTransparency = 1
+MenuText.Text = "MENU"
+MenuText.TextColor3 = Color3.fromRGB(235, 240, 255)
+MenuText.Font = Enum.Font.GothamBold
+MenuText.TextSize = 9
+MenuText.ZIndex = 61
+MenuText.Parent = MenuBtn
+
+-- Bouton flottant Silent Aim (rapide)
+local SilentAimBtn = Instance.new("TextButton")
+SilentAimBtn.Name = "SilentAimBtn"
+SilentAimBtn.Size = UDim2.new(0, 58, 0, 40)
+SilentAimBtn.Position = UDim2.new(0, 14, 0.5, -24)
+SilentAimBtn.BackgroundColor3 = Color3.fromRGB(45, 48, 62)
+SilentAimBtn.Text = ""
+SilentAimBtn.AutoButtonColor = false
+SilentAimBtn.Active = true
+SilentAimBtn.ZIndex = 60
+SilentAimBtn.Visible = Config.ShowSilentAimButton
+SilentAimBtn.Parent = ScreenGui
+Corner(SilentAimBtn, 14)
+local SilentAimStroke = Stroke(SilentAimBtn, Color3.fromRGB(80, 85, 110), 1)
+
+local SilentAimBtnTitle = Instance.new("TextLabel")
+SilentAimBtnTitle.Size = UDim2.new(1, 0, 0, 16)
+SilentAimBtnTitle.Position = UDim2.new(0, 0, 0, 5)
+SilentAimBtnTitle.BackgroundTransparency = 1
+SilentAimBtnTitle.Text = "AIM"
+SilentAimBtnTitle.TextColor3 = Color3.fromRGB(235, 238, 255)
+SilentAimBtnTitle.Font = Enum.Font.GothamBold
+SilentAimBtnTitle.TextSize = 12
+SilentAimBtnTitle.ZIndex = 61
+SilentAimBtnTitle.Parent = SilentAimBtn
+
+local SilentAimBtnState = Instance.new("TextLabel")
+SilentAimBtnState.Size = UDim2.new(1, 0, 0, 14)
+SilentAimBtnState.Position = UDim2.new(0, 0, 1, -17)
+SilentAimBtnState.BackgroundTransparency = 1
+SilentAimBtnState.Text = "OFF"
+SilentAimBtnState.TextColor3 = Color3.fromRGB(255, 120, 120)
+SilentAimBtnState.Font = Enum.Font.GothamBold
+SilentAimBtnState.TextSize = 9
+SilentAimBtnState.ZIndex = 61
+SilentAimBtnState.Parent = SilentAimBtn
+
+-- Main window
 local Main = Instance.new("Frame")
-Main.Size = UDim2.new(0, 300, 0, 420)
-Main.Position = UDim2.new(0.5, -150, 0.5, -210)
-Main.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+Main.Name = "Main"
+Main.AnchorPoint = Vector2.new(0.5, 0.5)
+Main.Size = UDim2.new(0.92, 0, 0.84, 0)
+Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+Main.BackgroundColor3 = Color3.fromRGB(18, 19, 26)
 Main.BorderSizePixel = 0
 Main.Active = true
-Main.Draggable = true
+Main.Visible = true
 Main.Parent = ScreenGui
+Corner(Main, 16)
+Stroke(Main, Color3.fromRGB(55, 60, 85), 1.2)
 
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 14)
-local stroke = Instance.new("UIStroke", Main)
-stroke.Color = Color3.fromRGB(40, 40, 55)
-stroke.Thickness = 1.2
+local MainLimit = Instance.new("UISizeConstraint")
+MainLimit.MinSize = Vector2.new(290, 330)
+MainLimit.MaxSize = Vector2.new(430, 560)
+MainLimit.Parent = Main
 
--- Title
+-- Drag main via title bar
 local TitleBar = Instance.new("Frame")
-TitleBar.Size = UDim2.new(1, 0, 0, 38)
-TitleBar.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+TitleBar.Size = UDim2.new(1, 0, 0, 48)
+TitleBar.BackgroundColor3 = Color3.fromRGB(26, 28, 38)
 TitleBar.BorderSizePixel = 0
 TitleBar.Parent = Main
-Instance.new("UICorner", TitleBar).CornerRadius = UDim.new(0, 14)
+Corner(TitleBar, 16)
 
 local TitleFix = Instance.new("Frame")
-TitleFix.Size = UDim2.new(1, 0, 0, 12)
-TitleFix.Position = UDim2.new(0, 0, 1, -12)
-TitleFix.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+TitleFix.Size = UDim2.new(1, 0, 0, 14)
+TitleFix.Position = UDim2.new(0, 0, 1, -14)
+TitleFix.BackgroundColor3 = Color3.fromRGB(26, 28, 38)
 TitleFix.BorderSizePixel = 0
 TitleFix.Parent = TitleBar
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -45, 1, 0)
-Title.Position = UDim2.new(0, 12, 0, 0)
+Title.Size = UDim2.new(1, -100, 0, 20)
+Title.Position = UDim2.new(0, 14, 0, 6)
 Title.BackgroundTransparency = 1
 Title.Text = "The cat factory"
-Title.TextColor3 = Color3.fromRGB(235, 235, 255)
+Title.TextColor3 = Color3.fromRGB(240, 242, 255)
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 15
+Title.TextSize = 16
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = TitleBar
 
+local Subtitle = Instance.new("TextLabel")
+Subtitle.Size = UDim2.new(1, -100, 0, 14)
+Subtitle.Position = UDim2.new(0, 14, 0, 27)
+Subtitle.BackgroundTransparency = 1
+Subtitle.Text = "Mobile UI • MENU pour ouvrir/fermer"
+Subtitle.TextColor3 = Color3.fromRGB(140, 145, 175)
+Subtitle.Font = Enum.Font.Gotham
+Subtitle.TextSize = 10
+Subtitle.TextXAlignment = Enum.TextXAlignment.Left
+Subtitle.Parent = TitleBar
+
 local Close = Instance.new("TextButton")
-Close.Size = UDim2.new(0, 28, 0, 28)
-Close.Position = UDim2.new(1, -34, 0.5, -14)
-Close.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+Close.Size = UDim2.new(0, 36, 0, 36)
+Close.Position = UDim2.new(1, -44, 0.5, -18)
+Close.BackgroundColor3 = Color3.fromRGB(45, 36, 42)
 Close.Text = "✕"
-Close.TextColor3 = Color3.fromRGB(255, 90, 90)
+Close.TextColor3 = Color3.fromRGB(255, 100, 110)
 Close.Font = Enum.Font.GothamBold
-Close.TextSize = 13
+Close.TextSize = 15
 Close.Parent = TitleBar
-Instance.new("UICorner", Close).CornerRadius = UDim.new(0, 8)
+Corner(Close, 10)
 
 Close.MouseButton1Click:Connect(function()
-    FlingActive = false
-    FlingMurdererActive = false
-    FlingSheriffActive = false
-    Flying = false
-    StopFly()
-    ScreenGui:Destroy()
+    Main.Visible = false -- masque seulement (les boutons flottants restent)
 end)
 
--- Bouton flottant Hide UI (remplace LeftControl)
-local HideBtn = Instance.new("TextButton")
-HideBtn.Size = UDim2.new(0, 42, 0, 42)
-HideBtn.Position = UDim2.new(1, -52, 0, 12)
-HideBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 42)
-HideBtn.Text = "👁"
-HideBtn.TextSize = 18
-HideBtn.TextColor3 = Color3.fromRGB(220, 220, 255)
-HideBtn.Font = Enum.Font.GothamBold
-HideBtn.Parent = ScreenGui
-Instance.new("UICorner", HideBtn).CornerRadius = UDim.new(0, 12)
-local hideStroke = Instance.new("UIStroke", HideBtn)
-hideStroke.Color = Color3.fromRGB(60, 60, 80)
-hideStroke.Thickness = 1
-
-HideBtn.MouseButton1Click:Connect(function()
+MakeDraggable(TitleBar, Main, nil)
+MakeDraggable(MenuBtn, MenuBtn, function()
     Main.Visible = not Main.Visible
 end)
 
--- Bouton flottant Silent Aim
-local SilentAimBtn = Instance.new("TextButton")
-SilentAimBtn.Size = UDim2.new(0, 70, 0, 36)
-SilentAimBtn.Position = UDim2.new(1, -82, 0, 62)
-SilentAimBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
-SilentAimBtn.Text = "Silent Aim"
-SilentAimBtn.TextSize = 12
-SilentAimBtn.TextColor3 = Color3.fromRGB(200, 200, 220)
-SilentAimBtn.Font = Enum.Font.GothamBold
-SilentAimBtn.Visible = Config.ShowSilentAimButton
-SilentAimBtn.Parent = ScreenGui
-Instance.new("UICorner", SilentAimBtn).CornerRadius = UDim.new(0, 10)
+-- Tabs (scroll horizontal)
+local TabBar = Instance.new("ScrollingFrame")
+TabBar.Size = UDim2.new(1, -16, 0, 40)
+TabBar.Position = UDim2.new(0, 8, 0, 56)
+TabBar.BackgroundTransparency = 1
+TabBar.BorderSizePixel = 0
+TabBar.ScrollBarThickness = 2
+TabBar.ScrollBarImageColor3 = Color3.fromRGB(100, 110, 150)
+TabBar.ScrollingDirection = Enum.ScrollingDirection.X
+TabBar.CanvasSize = UDim2.new(0, 0, 0, 0)
+TabBar.AutomaticCanvasSize = Enum.AutomaticSize.X
+TabBar.Parent = Main
 
-local function UpdateSilentAimButton()
-    if Config.SilentAim then
-        SilentAimBtn.BackgroundColor3 = Color3.fromRGB(90, 200, 130)
-        SilentAimBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        SilentAimBtn.Text = "Silent ON"
-    else
-        SilentAimBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
-        SilentAimBtn.TextColor3 = Color3.fromRGB(200, 200, 220)
-        SilentAimBtn.Text = "Silent Aim"
-    end
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.FillDirection = Enum.FillDirection.Horizontal
+TabLayout.Padding = UDim.new(0, 6)
+TabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+TabLayout.Parent = TabBar
+
+local Pages = {}
+local CurrentPage = nil
+
+local function CreateTab(name)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 72, 0, 34)
+    btn.BackgroundColor3 = Color3.fromRGB(34, 36, 48)
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(185, 190, 215)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    btn.AutoButtonColor = true
+    btn.Parent = TabBar
+    Corner(btn, 9)
+
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, -16, 1, -108)
+    page.Position = UDim2.new(0, 8, 0, 102)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.ScrollBarImageColor3 = Color3.fromRGB(90, 100, 140)
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = Main
+
+    local pad = Instance.new("UIPadding")
+    pad.PaddingBottom = UDim.new(0, 8)
+    pad.Parent = page
+
+    local list = Instance.new("UIListLayout")
+    list.Padding = UDim.new(0, 8)
+    list.SortOrder = Enum.SortOrder.LayoutOrder
+    list.Parent = page
+
+    Pages[name] = {Button = btn, Page = page}
+
+    btn.MouseButton1Click:Connect(function()
+        if CurrentPage and Pages[CurrentPage] then
+            Pages[CurrentPage].Page.Visible = false
+            Pages[CurrentPage].Button.BackgroundColor3 = Color3.fromRGB(34, 36, 48)
+            Pages[CurrentPage].Button.TextColor3 = Color3.fromRGB(185, 190, 215)
+        end
+        CurrentPage = name
+        page.Visible = true
+        btn.BackgroundColor3 = Color3.fromRGB(108, 140, 255)
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    end)
+
+    return page
 end
 
-SilentAimBtn.MouseButton1Click:Connect(function()
-    Config.SilentAim = not Config.SilentAim
+local function CreateToggle(parent, name, default, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 42)
+    frame.BackgroundColor3 = Color3.fromRGB(28, 30, 40)
+    frame.BorderSizePixel = 0
+    frame.Parent = parent
+    Corner(frame, 10)
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -72, 1, 0)
+    label.Position = UDim2.new(0, 12, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.TextColor3 = Color3.fromRGB(225, 228, 245)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextWrapped = true
+    label.Parent = frame
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 50, 0, 28)
+    btn.Position = UDim2.new(1, -58, 0.5, -14)
+    btn.BackgroundColor3 = default and Color3.fromRGB(76, 217, 123) or Color3.fromRGB(58, 60, 75)
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.Parent = frame
+    Corner(btn, 14)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 22, 0, 22)
+    knob.Position = default and UDim2.new(1, -25, 0.5, -11) or UDim2.new(0, 3, 0.5, -11)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = btn
+    Corner(knob, 11)
+
+    local state = default
+    local function setVisual(v)
+        state = v
+        btn.BackgroundColor3 = state and Color3.fromRGB(76, 217, 123) or Color3.fromRGB(58, 60, 75)
+        TweenService:Create(knob, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = state and UDim2.new(1, -25, 0.5, -11) or UDim2.new(0, 3, 0.5, -11)
+        }):Play()
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        setVisual(not state)
+        callback(state)
+    end)
+
+    return {
+        Set = function(v, fireCallback)
+            setVisual(v)
+            if fireCallback then callback(v) end
+        end,
+        Get = function() return state end
+    }
+end
+
+local function CreateButton(parent, name, callback, color)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 42)
+    btn.BackgroundColor3 = color or Color3.fromRGB(38, 42, 58)
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(235, 238, 250)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 13
+    btn.AutoButtonColor = true
+    btn.Parent = parent
+    Corner(btn, 10)
+    Stroke(btn, Color3.fromRGB(65, 72, 100), 1)
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+local function CreateSlider(parent, name, min, max, default, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 62)
+    frame.BackgroundColor3 = Color3.fromRGB(28, 30, 40)
+    frame.BorderSizePixel = 0
+    frame.Parent = parent
+    Corner(frame, 10)
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -20, 0, 22)
+    label.Position = UDim2.new(0, 12, 0, 8)
+    label.BackgroundTransparency = 1
+    label.Text = name .. ": " .. tostring(default)
+    label.TextColor3 = Color3.fromRGB(225, 228, 245)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, -24, 0, 8)
+    bar.Position = UDim2.new(0, 12, 0, 40)
+    bar.BackgroundColor3 = Color3.fromRGB(50, 54, 72)
+    bar.BorderSizePixel = 0
+    bar.Parent = frame
+    Corner(bar, 4)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((default - min) / math.max(max - min, 1), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(108, 140, 255)
+    fill.BorderSizePixel = 0
+    fill.Parent = bar
+    Corner(fill, 4)
+
+    local hit = Instance.new("TextButton")
+    hit.Size = UDim2.new(1, 16, 0, 32)
+    hit.Position = UDim2.new(0, -8, 0.5, -16)
+    hit.BackgroundTransparency = 1
+    hit.Text = ""
+    hit.Parent = bar
+
+    local dragging = false
+    local function updateFromInput(input)
+        local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+        local value = math.floor(min + (max - min) * rel + 0.5)
+        value = math.clamp(value, min, max)
+        fill.Size = UDim2.new((value - min) / math.max(max - min, 1), 0, 1, 0)
+        label.Text = name .. ": " .. tostring(value)
+        callback(value)
+    end
+
+    hit.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            updateFromInput(input)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            updateFromInput(input)
+        end
+    end)
+end
+
+local function CreateLabel(parent, text)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(150, 155, 185)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = parent
+    return lbl
+end
+
+-- Pages
+local MainPage = CreateTab("Main")
+local CombatPage = CreateTab("Combat")
+local MovePage = CreateTab("Move")
+local VisualPage = CreateTab("Visual")
+local TPPage = CreateTab("TP")
+local FlingPage = CreateTab("Fling")
+
+Pages["Main"].Button.BackgroundColor3 = Color3.fromRGB(108, 140, 255)
+Pages["Main"].Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+Pages["Main"].Page.Visible = true
+CurrentPage = "Main"
+
+-- Silent Aim centralisé (évite les doublons)
+local SilentAimToggleRef = nil
+
+local function UpdateSilentAimButton()
+    local on = Config.SilentAim
+    SilentAimBtn.BackgroundColor3 = on and Color3.fromRGB(50, 170, 95) or Color3.fromRGB(45, 48, 62)
+    SilentAimBtnState.Text = on and "ON" or "OFF"
+    SilentAimBtnState.TextColor3 = on and Color3.fromRGB(210, 255, 225) or Color3.fromRGB(255, 120, 120)
+    SilentAimStroke.Color = on and Color3.fromRGB(120, 255, 160) or Color3.fromRGB(80, 85, 110)
+end
+
+local function SetSilentAim(state, fromToggle)
+    Config.SilentAim = state and true or false
     UpdateSilentAimButton()
-    
+
+    if SilentAimToggleRef and not fromToggle then
+        SilentAimToggleRef.Set(Config.SilentAim, false)
+    end
+
     if Config.SilentAim then
-        if Connections.Silent then Connections.Silent:Disconnect() end
+        if Connections.Silent then Connections.Silent:Disconnect() Connections.Silent = nil end
         Connections.Silent = RunService.Heartbeat:Connect(function()
             if not Config.SilentAim or Sheriff ~= LocalPlayer.Name then return end
             local char = LocalPlayer.Character
@@ -574,178 +939,11 @@ SilentAimBtn.MouseButton1Click:Connect(function()
         if Connections.Silent then Connections.Silent:Disconnect() Connections.Silent = nil end
         if shootConnection then shootConnection:Disconnect() shootConnection = nil end
     end
+end
+
+MakeDraggable(SilentAimBtn, SilentAimBtn, function()
+    SetSilentAim(not Config.SilentAim, false)
 end)
-
--- Tabs
-local TabBar = Instance.new("Frame")
-TabBar.Size = UDim2.new(1, -12, 0, 30)
-TabBar.Position = UDim2.new(0, 6, 0, 44)
-TabBar.BackgroundTransparency = 1
-TabBar.Parent = Main
-
-local TabLayout = Instance.new("UIListLayout")
-TabLayout.FillDirection = Enum.FillDirection.Horizontal
-TabLayout.Padding = UDim.new(0, 3)
-TabLayout.Parent = TabBar
-
-local Pages = {}
-local CurrentPage = nil
-
-local function CreateTab(name)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 46, 1, 0)
-    btn.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-    btn.Text = name
-    btn.TextColor3 = Color3.fromRGB(180, 180, 200)
-    btn.Font = Enum.Font.Gotham
-    btn.TextSize = 11
-    btn.Parent = TabBar
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
-    local page = Instance.new("ScrollingFrame")
-    page.Size = UDim2.new(1, -12, 1, -82)
-    page.Position = UDim2.new(0, 6, 0, 78)
-    page.BackgroundTransparency = 1
-    page.ScrollBarThickness = 3
-    page.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
-    page.CanvasSize = UDim2.new(0, 0, 0, 700)
-    page.Visible = false
-    page.Parent = Main
-
-    local list = Instance.new("UIListLayout")
-    list.Padding = UDim.new(0, 5)
-    list.Parent = page
-
-    Pages[name] = {Button = btn, Page = page}
-
-    btn.MouseButton1Click:Connect(function()
-        if CurrentPage then
-            Pages[CurrentPage].Page.Visible = false
-            Pages[CurrentPage].Button.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-            Pages[CurrentPage].Button.TextColor3 = Color3.fromRGB(180, 180, 200)
-        end
-        CurrentPage = name
-        page.Visible = true
-        btn.BackgroundColor3 = Color3.fromRGB(70, 90, 200)
-        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    end)
-
-    return page
-end
-
-local function CreateToggle(parent, name, default, callback)
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 32)
-    frame.BackgroundColor3 = Color3.fromRGB(26, 26, 34)
-    frame.Parent = parent
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -50, 1, 0)
-    label.Position = UDim2.new(0, 10, 0, 0)
-    label.BackgroundTransparency = 1
-    label.Text = name
-    label.TextColor3 = Color3.fromRGB(220, 220, 235)
-    label.Font = Enum.Font.Gotham
-    label.TextSize = 12
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = frame
-
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 38, 0, 20)
-    btn.Position = UDim2.new(1, -46, 0.5, -10)
-    btn.BackgroundColor3 = default and Color3.fromRGB(90, 200, 130) or Color3.fromRGB(50, 50, 60)
-    btn.Text = ""
-    btn.Parent = frame
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
-
-    local state = default
-    btn.MouseButton1Click:Connect(function()
-        state = not state
-        btn.BackgroundColor3 = state and Color3.fromRGB(90, 200, 130) or Color3.fromRGB(50, 50, 60)
-        callback(state)
-    end)
-end
-
-local function CreateButton(parent, name, callback)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 0, 32)
-    btn.BackgroundColor3 = Color3.fromRGB(32, 32, 44)
-    btn.Text = name
-    btn.TextColor3 = Color3.fromRGB(220, 220, 240)
-    btn.Font = Enum.Font.Gotham
-    btn.TextSize = 12
-    btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-    btn.MouseButton1Click:Connect(callback)
-end
-
-local function CreateSlider(parent, name, min, max, default, callback)
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 48)
-    frame.BackgroundColor3 = Color3.fromRGB(26, 26, 34)
-    frame.Parent = parent
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -16, 0, 18)
-    label.Position = UDim2.new(0, 10, 0, 5)
-    label.BackgroundTransparency = 1
-    label.Text = name .. ": " .. default
-    label.TextColor3 = Color3.fromRGB(220, 220, 235)
-    label.Font = Enum.Font.Gotham
-    label.TextSize = 12
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = frame
-
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -20, 0, 6)
-    bar.Position = UDim2.new(0, 10, 0, 30)
-    bar.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-    bar.Parent = frame
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 3)
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(100, 140, 255)
-    fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 3)
-
-    local dragging = false
-    bar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-            local value = math.floor(min + (max - min) * rel)
-            fill.Size = UDim2.new(rel, 0, 1, 0)
-            label.Text = name .. ": " .. value
-            callback(value)
-        end
-    end)
-end
-
--- Create Pages
-local MainPage = CreateTab("Main")
-local CombatPage = CreateTab("Combat")
-local MovePage = CreateTab("Move")
-local VisualPage = CreateTab("Visual")
-local TPPage = CreateTab("TP")
-local FlingPage = CreateTab("Fling")
-
--- Open first tab
-Pages["Main"].Button.BackgroundColor3 = Color3.fromRGB(70, 90, 200)
-Pages["Main"].Button.TextColor3 = Color3.fromRGB(255, 255, 255)
-Pages["Main"].Page.Visible = true
-CurrentPage = "Main"
 
 --======== MAIN PAGE ========--
 CreateToggle(MainPage, "Auto Farm", false, function(v)
@@ -760,7 +958,7 @@ CreateToggle(MainPage, "Auto Farm", false, function(v)
             end
         end)
     else
-        if Connections.NoclipFarm then Connections.NoclipFarm:Disconnect() end
+        if Connections.NoclipFarm then Connections.NoclipFarm:Disconnect() Connections.NoclipFarm = nil end
         BodyVelocityControl(false)
     end
 end)
@@ -787,7 +985,7 @@ CreateToggle(MainPage, "Auto Grab Gun", false, function(v)
             end)
         end)
     else
-        if Connections.Grab then Connections.Grab:Disconnect() end
+        if Connections.Grab then Connections.Grab:Disconnect() Connections.Grab = nil end
     end
 end)
 
@@ -805,7 +1003,9 @@ CreateToggle(MainPage, "Dodge Knife", false, function(v)
                                 local old = LocalPlayer.Character.HumanoidRootPart.CFrame
                                 LocalPlayer.Character.HumanoidRootPart.CFrame = old + Vector3.new(0, 90, 0)
                                 task.wait(0.18)
-                                LocalPlayer.Character.HumanoidRootPart.CFrame = old
+                                if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                                    LocalPlayer.Character.HumanoidRootPart.CFrame = old
+                                end
                             end
                         end
                     end
@@ -813,7 +1013,7 @@ CreateToggle(MainPage, "Dodge Knife", false, function(v)
             end)
         end)
     else
-        if Connections.Dodge then Connections.Dodge:Disconnect() end
+        if Connections.Dodge then Connections.Dodge:Disconnect() Connections.Dodge = nil end
     end
 end)
 
@@ -824,21 +1024,24 @@ CreateToggle(CombatPage, "Kill Aura", false, function(v)
         Connections.Aura = RunService.Heartbeat:Connect(function()
             if not Config.KillAura or Murderer ~= LocalPlayer.Name then return end
             pcall(function()
-                local knife = LocalPlayer.Backpack:FindFirstChild("Knife") or LocalPlayer.Character:FindFirstChild("Knife")
+                local knife = LocalPlayer.Backpack:FindFirstChild("Knife") or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Knife"))
                 if not knife then return end
                 Equip("Knife")
                 for _, player in pairs(Players:GetPlayers()) do
                     if player ~= LocalPlayer and IsAlive(player) and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                        local dist = (player.Character.HumanoidRootPart.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
-                        if dist <= Config.AuraDistance then
-                            LocalPlayer.Character.Knife.Events.HandleTouched:FireServer(player.Character.HumanoidRootPart)
+                        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                        if hrp then
+                            local dist = (player.Character.HumanoidRootPart.Position - hrp.Position).Magnitude
+                            if dist <= Config.AuraDistance then
+                                LocalPlayer.Character.Knife.Events.HandleTouched:FireServer(player.Character.HumanoidRootPart)
+                            end
                         end
                     end
                 end
             end)
         end)
     else
-        if Connections.Aura then Connections.Aura:Disconnect() end
+        if Connections.Aura then Connections.Aura:Disconnect() Connections.Aura = nil end
     end
 end)
 
@@ -863,34 +1066,14 @@ CreateToggle(CombatPage, "Auto Kill All", false, function(v)
             end
         end)
     else
-        if Connections.KillAll then Connections.KillAll:Disconnect() end
+        if Connections.KillAll then Connections.KillAll:Disconnect() Connections.KillAll = nil end
     end
 end)
 
-CreateToggle(CombatPage, "Silent Aim", false, function(v)
-    Config.SilentAim = v
-    UpdateSilentAimButton()
-    
-    if v then
-        Connections.Silent = RunService.Heartbeat:Connect(function()
-            if not Config.SilentAim or Sheriff ~= LocalPlayer.Name then return end
-            local char = LocalPlayer.Character
-            if not char then return end
-            local gun = char:FindFirstChild("Gun")
-            if gun and not shootConnection then
-                shootConnection = gun.Activated:Connect(function() ShootMurderer(false) end)
-            elseif not gun and shootConnection then
-                shootConnection:Disconnect()
-                shootConnection = nil
-            end
-        end)
-    else
-        if Connections.Silent then Connections.Silent:Disconnect() end
-        if shootConnection then shootConnection:Disconnect() shootConnection = nil end
-    end
+SilentAimToggleRef = CreateToggle(CombatPage, "Silent Aim", false, function(v)
+    SetSilentAim(v, true)
 end)
 
--- Option pour afficher / cacher le bouton Silent Aim flottant
 CreateToggle(CombatPage, "Show Silent Aim Button", true, function(v)
     Config.ShowSilentAimButton = v
     SilentAimBtn.Visible = v
@@ -909,7 +1092,7 @@ CreateToggle(CombatPage, "Auto Shoot Murderer", false, function(v)
             end
         end)
     else
-        if Connections.AutoShoot then Connections.AutoShoot:Disconnect() end
+        if Connections.AutoShoot then Connections.AutoShoot:Disconnect() Connections.AutoShoot = nil end
     end
 end)
 
@@ -924,7 +1107,7 @@ CreateToggle(CombatPage, "Blatant Kill Murderer", false, function(v)
             end
         end)
     else
-        if Connections.Blatant then Connections.Blatant:Disconnect() end
+        if Connections.Blatant then Connections.Blatant:Disconnect() Connections.Blatant = nil end
     end
 end)
 
@@ -947,7 +1130,7 @@ CreateToggle(MovePage, "WalkSpeed", false, function(v)
             if hum then hum.WalkSpeed = Config.WalkSpeedValue end
         end)
     else
-        if Connections.Speed then Connections.Speed:Disconnect() end
+        if Connections.Speed then Connections.Speed:Disconnect() Connections.Speed = nil end
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         if hum then hum.WalkSpeed = 16 end
     end
@@ -968,7 +1151,7 @@ CreateToggle(MovePage, "Noclip", false, function(v)
             end
         end)
     else
-        if Connections.Noclip then Connections.Noclip:Disconnect() end
+        if Connections.Noclip then Connections.Noclip:Disconnect() Connections.Noclip = nil end
     end
 end)
 
@@ -985,7 +1168,7 @@ CreateToggle(MovePage, "Anti Fling", false, function(v)
             end
         end)
     else
-        if Connections.AntiFling then Connections.AntiFling:Disconnect() end
+        if Connections.AntiFling then Connections.AntiFling:Disconnect() Connections.AntiFling = nil end
     end
 end)
 
@@ -997,7 +1180,7 @@ CreateToggle(MovePage, "Anti AFK", false, function(v)
             VirtualUser:ClickButton2(Vector2.new())
         end)
     else
-        if Connections.AntiAFK then Connections.AntiAFK:Disconnect() end
+        if Connections.AntiAFK then Connections.AntiAFK:Disconnect() Connections.AntiAFK = nil end
     end
 end)
 
@@ -1007,9 +1190,9 @@ CreateToggle(VisualPage, "Player Chams", false, function(v)
     if v then
         Connections.Chams = RunService.Heartbeat:Connect(ManageChams)
     else
-        if Connections.Chams then Connections.Chams:Disconnect() end
+        if Connections.Chams then Connections.Chams:Disconnect() Connections.Chams = nil end
         for _, hl in pairs(highlightedPlayers) do if hl then hl:Destroy() end end
-        highlightedPlayers = {}
+        table.clear(highlightedPlayers)
     end
 end)
 
@@ -1028,7 +1211,9 @@ CreateToggle(VisualPage, "Gun Cham", false, function(v)
             end
         end)
     else
-        if Connections.GunCham then Connections.GunCham:Disconnect() end
+        if Connections.GunCham then Connections.GunCham:Disconnect() Connections.GunCham = nil end
+        local drop = findGunDrop()
+        if drop and drop:FindFirstChild("GunESP") then drop.GunESP:Destroy() end
     end
 end)
 
@@ -1044,6 +1229,7 @@ CreateButton(TPPage, "TP Lobby", function()
             end
         end
     end
+    Notify("Lobby introuvable")
 end)
 
 CreateButton(TPPage, "TP Map", function()
@@ -1104,94 +1290,91 @@ CreateToggle(FlingPage, "Fling Sheriff", false, function(v)
     end
 end)
 
-local FlingStatus = Instance.new("TextLabel")
-FlingStatus.Size = UDim2.new(1, 0, 0, 18)
-FlingStatus.BackgroundTransparency = 1
-FlingStatus.Text = "  0 joueur(s) sélectionné(s)"
-FlingStatus.TextColor3 = Color3.fromRGB(180, 180, 200)
-FlingStatus.Font = Enum.Font.Gotham
-FlingStatus.TextSize = 11
-FlingStatus.TextXAlignment = Enum.TextXAlignment.Left
-FlingStatus.Parent = FlingPage
+local FlingStatus = CreateLabel(FlingPage, "0 joueur(s) sélectionné(s)")
 
 local PlayerListFrame = Instance.new("Frame")
-PlayerListFrame.Size = UDim2.new(1, 0, 0, 120)
-PlayerListFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+PlayerListFrame.Size = UDim2.new(1, 0, 0, 150)
+PlayerListFrame.BackgroundColor3 = Color3.fromRGB(24, 26, 36)
+PlayerListFrame.BorderSizePixel = 0
 PlayerListFrame.Parent = FlingPage
-Instance.new("UICorner", PlayerListFrame).CornerRadius = UDim.new(0, 8)
+Corner(PlayerListFrame, 10)
 
 local PlayerScroll = Instance.new("ScrollingFrame")
-PlayerScroll.Size = UDim2.new(1, -6, 1, -6)
-PlayerScroll.Position = UDim2.new(0, 3, 0, 3)
+PlayerScroll.Size = UDim2.new(1, -10, 1, -10)
+PlayerScroll.Position = UDim2.new(0, 5, 0, 5)
 PlayerScroll.BackgroundTransparency = 1
+PlayerScroll.BorderSizePixel = 0
 PlayerScroll.ScrollBarThickness = 3
+PlayerScroll.ScrollBarImageColor3 = Color3.fromRGB(90, 100, 140)
 PlayerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+PlayerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 PlayerScroll.Parent = PlayerListFrame
 
 local PlayerListLayout = Instance.new("UIListLayout")
-PlayerListLayout.Padding = UDim.new(0, 3)
+PlayerListLayout.Padding = UDim.new(0, 6)
 PlayerListLayout.Parent = PlayerScroll
 
 local function UpdateFlingStatus()
     local count = 0
     for _ in pairs(SelectedTargets) do count = count + 1 end
-    FlingStatus.Text = FlingActive and ("  Fling en cours ("..count..")") or ("  "..count.." joueur(s) sélectionné(s)")
-    FlingStatus.TextColor3 = FlingActive and Color3.fromRGB(255, 110, 110) or Color3.fromRGB(180, 180, 200)
+    FlingStatus.Text = FlingActive and ("Fling en cours (" .. count .. ")") or (count .. " joueur(s) sélectionné(s)")
+    FlingStatus.TextColor3 = FlingActive and Color3.fromRGB(255, 120, 120) or Color3.fromRGB(150, 155, 185)
 end
 
 local function RefreshPlayerList()
     for _, child in pairs(PlayerScroll:GetChildren()) do
         if child:IsA("Frame") then child:Destroy() end
     end
-    local y = 0
+
     local list = Players:GetPlayers()
-    table.sort(list, function(a,b) return a.Name:lower() < b.Name:lower() end)
+    table.sort(list, function(a, b) return a.Name:lower() < b.Name:lower() end)
+
     for _, player in ipairs(list) do
         if player ~= LocalPlayer then
             local entry = Instance.new("Frame")
-            entry.Size = UDim2.new(1, 0, 0, 24)
-            entry.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
+            entry.Size = UDim2.new(1, -4, 0, 34)
+            entry.BackgroundColor3 = Color3.fromRGB(34, 36, 48)
+            entry.BorderSizePixel = 0
             entry.Parent = PlayerScroll
-            Instance.new("UICorner", entry).CornerRadius = UDim.new(0, 6)
+            Corner(entry, 8)
 
             local check = Instance.new("TextButton")
-            check.Size = UDim2.new(0, 20, 0, 20)
-            check.Position = UDim2.new(0, 3, 0.5, -10)
-            check.BackgroundColor3 = SelectedTargets[player.Name] and Color3.fromRGB(90, 200, 130) or Color3.fromRGB(55, 55, 65)
+            check.Size = UDim2.new(0, 26, 0, 26)
+            check.Position = UDim2.new(0, 6, 0.5, -13)
+            check.BackgroundColor3 = SelectedTargets[player.Name] and Color3.fromRGB(76, 217, 123) or Color3.fromRGB(58, 60, 75)
             check.Text = SelectedTargets[player.Name] and "✓" or ""
             check.TextColor3 = Color3.fromRGB(255,255,255)
             check.Font = Enum.Font.GothamBold
-            check.TextSize = 12
+            check.TextSize = 14
             check.Parent = entry
-            Instance.new("UICorner", check).CornerRadius = UDim.new(0, 5)
+            Corner(check, 7)
 
             local nameLabel = Instance.new("TextLabel")
-            nameLabel.Size = UDim2.new(1, -28, 1, 0)
-            nameLabel.Position = UDim2.new(0, 26, 0, 0)
+            nameLabel.Size = UDim2.new(1, -42, 1, 0)
+            nameLabel.Position = UDim2.new(0, 38, 0, 0)
             nameLabel.BackgroundTransparency = 1
-            nameLabel.Text = player.Name
-            nameLabel.TextColor3 = Color3.fromRGB(220, 220, 235)
+            nameLabel.Text = player.DisplayName .. " (@" .. player.Name .. ")"
+            nameLabel.TextColor3 = Color3.fromRGB(225, 228, 245)
             nameLabel.Font = Enum.Font.Gotham
             nameLabel.TextSize = 12
             nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+            nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
             nameLabel.Parent = entry
 
             check.MouseButton1Click:Connect(function()
                 if SelectedTargets[player.Name] then
                     SelectedTargets[player.Name] = nil
-                    check.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
+                    check.BackgroundColor3 = Color3.fromRGB(58, 60, 75)
                     check.Text = ""
                 else
                     SelectedTargets[player.Name] = player
-                    check.BackgroundColor3 = Color3.fromRGB(90, 200, 130)
+                    check.BackgroundColor3 = Color3.fromRGB(76, 217, 123)
                     check.Text = "✓"
                 end
                 UpdateFlingStatus()
             end)
-            y = y + 27
         end
     end
-    PlayerScroll.CanvasSize = UDim2.new(0, 0, 0, y + 5)
 end
 
 CreateButton(FlingPage, "Refresh Player List", function()
@@ -1206,7 +1389,7 @@ CreateButton(FlingPage, "START FLING TARGET", function()
     if count == 0 then Notify("Aucun joueur sélectionné") return end
     FlingActive = true
     UpdateFlingStatus()
-    Notify("Fling démarré ("..count..")")
+    Notify("Fling démarré (" .. count .. ")")
     task.spawn(function()
         while FlingActive do
             for name, player in pairs(SelectedTargets) do
@@ -1222,7 +1405,7 @@ CreateButton(FlingPage, "START FLING TARGET", function()
             task.wait(0.4)
         end
     end)
-end)
+end, Color3.fromRGB(70, 45, 50))
 
 CreateButton(FlingPage, "STOP FLING TARGET", function()
     FlingActive = false
@@ -1256,7 +1439,7 @@ RefreshPlayerList()
 UpdateFlingStatus()
 UpdateSilentAimButton()
 
--- LeftControl toujours dispo (PC)
+-- PC toggle key (conservé)
 UserInputService.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     if input.KeyCode == Enum.KeyCode.LeftControl then
@@ -1264,4 +1447,4 @@ UserInputService.InputBegan:Connect(function(input, gpe)
     end
 end)
 
-Notify("The cat factory • Mobile ready • Bouton 👁 pour ouvrir/fermer")
+Notify("The cat factory mobile prêt • MENU = ouvrir/fermer")
