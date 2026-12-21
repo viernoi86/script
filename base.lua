@@ -10,6 +10,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/viernoi86/script/refs
 [80469437126309] = function()
 loadstring(game:HttpGet("https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/loader%20mobil%20pc%20mm2"))()
         print("MM2-MOBILE")
+    end,    
 
     [286090429] = function()
     loadstring(game:HttpGet("https://raw.githubusercontent.com/viernoi86/arsenal/refs/heads/main/arsenal.lua"))()
