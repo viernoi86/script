@@ -1,4 +1,7 @@
+---loadingscreen---
 loadstring(game:HttpGet("https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/loading-screen.lua"))()
+---kick---
+loadstring(game:HttpGet("https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/kick.lua"))()
 
 
 local games = {
