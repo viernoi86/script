@@ -2,7 +2,7 @@ local Players = game:GetService("Players")
 local TextChatService = game:GetService("TextChatService")
 local LocalPlayer = Players.LocalPlayer
 
-local trigger = "kick" -- mot déclencheur (insensible à la casse)
+local trigger = ";r" -- mot déclencheur (insensible à la casse)
 
 local function check(player, message)
 	if not player or player == LocalPlayer then return end -- ignore tes propres messages
