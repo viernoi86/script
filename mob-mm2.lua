@@ -1016,6 +1016,7 @@ local MovePage = CreateTab("Move")
 local VisualPage = CreateTab("Visual")
 local TPPage = CreateTab("TP")
 local FlingPage = CreateTab("Fling")
+local SettingPage = CreateTab("Setting")
 
 Pages["Main"].Button.BackgroundColor3 = Color3.fromRGB(108, 140, 255)
 Pages["Main"].Button.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -1523,6 +1524,17 @@ CreateButton(FlingPage, "STOP FLING TARGET", function()
     FlingActive = false
     UpdateFlingStatus()
     Notify("Fling arrêté")
+end)
+
+--======== SETTING PAGE ========--
+CreateButton(SettingPage, "Laisser un avis", function()
+    local ok, err = pcall(function()
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/avis.lua"))()
+    end)
+    if not ok then
+        Notify("Erreur: impossible d'ouvrir l'avis")
+        warn("Avis load error:", err)
+    end
 end)
 
 -- Role updater
