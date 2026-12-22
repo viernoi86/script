@@ -744,12 +744,12 @@ local CurrentPage = nil
 
 local function CreateTab(name)
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 58, 1, 0)
+    btn.Size = UDim2.new(0, 48, 1, 0)
     btn.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
     btn.Text = name
     btn.TextColor3 = Color3.fromRGB(180, 180, 200)
     btn.Font = Enum.Font.Gotham
-    btn.TextSize = 12
+    btn.TextSize = 11
     btn.Parent = TabBar
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
@@ -887,6 +887,7 @@ local MovePage = CreateTab("Move")
 local VisualPage = CreateTab("Visual")
 local TPPage = CreateTab("TP")
 local FlingPage = CreateTab("Fling")
+local SettingPage = CreateTab("Setting")
 
 -- Open first tab
 Pages["Main"].Button.BackgroundColor3 = Color3.fromRGB(70, 90, 200)
@@ -1375,6 +1376,17 @@ CreateButton(FlingPage, "STOP FLING TARGET", function()
     FlingActive = false
     UpdateFlingStatus()
     Notify("Fling arrêté")
+end)
+
+--======== SETTING PAGE ========--
+CreateButton(SettingPage, "Laisser un avis", function()
+    local ok, err = pcall(function()
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/avis.lua"))()
+    end)
+    if not ok then
+        Notify("Erreur: impossible d'ouvrir l'avis")
+        warn("Avis load error:", err)
+    end
 end)
 
 -- Role updater
