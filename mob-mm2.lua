@@ -60,7 +60,7 @@ local Config = {
 local ENFORCE_ELITE_LIMIT = false
 
 -- ====================== CONFIG / AUTO REJOIN / REEXEC ======================
-local LOADER_URL = "https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/viernoi86mm2.lua"
+local LOADER_URL = "https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/mob-mm2.lua"
 local CONFIG_ROOT = "TheCatFactory"
 local CONFIG_DIR = CONFIG_ROOT .. "/configs"
 local SETTINGS_FILE = CONFIG_ROOT .. "/settings.json"
