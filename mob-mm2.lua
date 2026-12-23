@@ -51,6 +51,9 @@ local Config = {
     ShowSilentAimButton = true
 }
 
+-- Mettre à true pour réactiver la limite Elite (non-elite = 40, elite = 50)
+local ENFORCE_ELITE_LIMIT = false
+
 -- ====================== NOUVEL AUTOFARM STABLE ======================
 local AF = {
     Speed = 23,
@@ -209,8 +212,15 @@ local function StartAutoFarm()
                 local role = roles[LocalPlayer.Name]
                 if role then
                     local coins = tonumber(role.Coins) or 0
-                    local elite = LocalPlayer:GetAttribute("Elite")
-                    local bagFull = (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+                    local bagFull
+                    if ENFORCE_ELITE_LIMIT then
+                        -- Vérification Elite active (non-elite = 40, elite = 50)
+                        local elite = LocalPlayer:GetAttribute("Elite")
+                        bagFull = (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+                    else
+                        -- Vérification Elite désactivée : tout le monde peut collecter 50 pièces
+                        bagFull = coins >= 50
+                    end
 
                     if bagFull then
                         if Config.AutoReset and not hasResetThisBag then
@@ -314,8 +324,13 @@ local function TrackCoinBag()
     local role = roles[LocalPlayer.Name]
     if not role then return false end
     local coins = tonumber(role.Coins) or 0
-    local elite = LocalPlayer:GetAttribute("Elite")
-    return (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+    if ENFORCE_ELITE_LIMIT then
+        -- Vérification Elite active (non-elite = 40, elite = 50)
+        local elite = LocalPlayer:GetAttribute("Elite")
+        return (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+    end
+    -- Vérification Elite désactivée : tout le monde peut collecter 50 pièces
+    return coins >= 50
 end
 
 local function tween_teleport(cf, speed)
