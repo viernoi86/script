@@ -119,14 +119,19 @@ local function GetLoaderCode()
     return 'loadstring(game:HttpGet("' .. LOADER_URL .. '"))()'
 end
 
+local _reexecQueuedThisSession = false
+
 local function QueueReexecute()
+    if _reexecQueuedThisSession then return true end
     local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
-    if type(q) == "function" then
-        local ok, err = pcall(q, GetLoaderCode())
-        if not ok then warn("QueueReexecute error:", err) end
-        return ok
+    if type(q) ~= "function" then return false end
+    local ok, err = pcall(q, GetLoaderCode())
+    if not ok then
+        warn("QueueReexecute error:", err)
+        return false
     end
-    return false
+    _reexecQueuedThisSession = true
+    return ok
 end
 
 local function QueueReexecuteIfNeeded()
@@ -428,14 +433,7 @@ pcall(function()
     end)
 end)
 
--- Re-execute on teleport when enabled (best-effort; queue_on_teleport is primary)
-pcall(function()
-    LocalPlayer.OnTeleport:Connect(function()
-        if ScriptSettings.AutoReexecute then
-            QueueReexecute()
-        end
-    end)
-end)
+
 -- ====================== FIN CONFIG / AUTO REJOIN / REEXEC ======================
 
 -- ====================== NOUVEL AUTOFARM STABLE ======================
