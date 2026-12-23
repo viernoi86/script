@@ -19,6 +19,7 @@ local currentTween = nil
 local Connections = {}
 local shootConnection = nil
 local hasResetThisBag = false
+local hasLobbyTpThisBag = false
 
 local SelectedTargets = {}
 local FlingActive = false
@@ -34,6 +35,7 @@ local BodyGyro, BodyVelocity
 local Config = {
     AutoFarm = false,
     FarmMode = "Nearest",
+    UndergroundFarm = false,
     AutoGrab = false,
     DodgeKnife = false,
     Chams = false,
@@ -302,7 +304,7 @@ local function ApplyConfig(data)
     end
 
     local boolKeys = {
-        "AutoFarm","AutoGrab","DodgeKnife","KillAura","KillAll","SilentAim","AutoShoot",
+        "AutoFarm","UndergroundFarm","AutoGrab","DodgeKnife","KillAura","KillAll","SilentAim","AutoShoot",
         "BlatantKill","Fly","WalkSpeed","Noclip","AntiFling","AntiAFK","Chams","GunCham",
         "NameESP","AutoReset"
     }
@@ -433,7 +435,6 @@ pcall(function()
     end)
 end)
 
-
 -- ====================== FIN CONFIG / AUTO REJOIN / REEXEC ======================
 
 -- ====================== NOUVEL AUTOFARM STABLE ======================
@@ -509,8 +510,10 @@ local function AF_GoTo(coin)
     if not AF_IsAlive() or not AF_IsValidCoin(coin) then return end
 
     local pos = AF_GetCoinPosition(coin)
-    local targetCFrame = CFrame.new(pos + Vector3.new(0, AF.Height, 0))
-    local distance = (AF.HRP.Position - pos).Magnitude
+    local yOffset = Config.UndergroundFarm and -3 or AF.Height -- -3 = sous la carte (underground)
+    local targetPos = pos + Vector3.new(0, yOffset, 0)
+    local targetCFrame = CFrame.new(targetPos)
+    local distance = (AF.HRP.Position - targetPos).Magnitude
     local duration = math.clamp(distance / AF.Speed, 0.25, 4.2)
 
     if AF.CurrentTween then
@@ -546,6 +549,25 @@ local function AF_GoTo(coin)
         task.wait()
     end
     AF.CurrentTween = nil
+end
+
+local function AF_TeleportToLobby()
+    for _, folder in pairs(workspace:GetChildren()) do
+        if string.find(string.lower(folder.Name), "lobby") then
+            for _, obj in pairs(folder:GetDescendants()) do
+                if obj:IsA("SpawnLocation") then
+                    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp then
+                        if AF.CurrentTween then AF.CurrentTween:Cancel() AF.CurrentTween = nil end
+                        AF_RemoveBodyVelocity()
+                        hrp.CFrame = CFrame.new(obj.Position + Vector3.new(0, 5, 0))
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
 end
 
 local function AF_GetNearestCoin()
@@ -590,7 +612,7 @@ local function StartAutoFarm()
     table.insert(AF.Connections, task.spawn(function()
         while AF.Enabled do
             if AF_IsAlive() then
-                -- Gestion Auto Reset (bag full)
+                -- Gestion Auto Reset / TP Lobby (bag full)
                 local role = roles[LocalPlayer.Name]
                 if role then
                     local coins = tonumber(role.Coins) or 0
@@ -605,13 +627,21 @@ local function StartAutoFarm()
                     end
 
                     if bagFull then
-                        if Config.AutoReset and not hasResetThisBag then
-                            hasResetThisBag = true
-                            AF.Humanoid.Health = 0
+                        if Config.AutoReset then
+                            if not hasResetThisBag then
+                                hasResetThisBag = true
+                                AF.Humanoid.Health = 0
+                            end
+                        else
+                            if not hasLobbyTpThisBag then
+                                hasLobbyTpThisBag = true
+                                AF_TeleportToLobby()
+                            end
                         end
                         task.wait(0.4)
                     else
                         hasResetThisBag = false
+                        hasLobbyTpThisBag = false
 
                         local coin = AF_GetNearestCoin()
                         if coin and coin ~= AF.LastCoin then
@@ -1331,6 +1361,10 @@ end)
 
 Controls.Toggles.FarmModeNearest = CreateToggle(MainPage, "Farm Mode: Nearest", true, function(v)
     Config.FarmMode = v and "Nearest" or "Randomize"
+end)
+
+Controls.Toggles.UndergroundFarm = CreateToggle(MainPage, "Underground Farm (sous le sol)", false, function(v)
+    Config.UndergroundFarm = v
 end)
 
 Controls.Toggles.AutoReset = CreateToggle(MainPage, "Auto Reset (bag full)", false, function(v)
