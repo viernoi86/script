@@ -203,8 +203,10 @@ local function StartAutoFarm()
                 local role = roles[LocalPlayer.Name]
                 if role then
                     local coins = tonumber(role.Coins) or 0
-                    local elite = LocalPlayer:GetAttribute("Elite")
-                    local bagFull = (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+                    -- Vérification Elite désactivée (tout le monde = 50 pièces)
+                    -- local elite = LocalPlayer:GetAttribute("Elite")
+                    -- local bagFull = (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+                    local bagFull = coins >= 50
 
                     if bagFull then
                         if Config.AutoReset and not hasResetThisBag then
@@ -308,8 +310,10 @@ local function TrackCoinBag()
     local role = roles[LocalPlayer.Name]
     if not role then return false end
     local coins = tonumber(role.Coins) or 0
-    local elite = LocalPlayer:GetAttribute("Elite")
-    return (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+    -- Vérification Elite désactivée (tout le monde = 50 pièces)
+    -- local elite = LocalPlayer:GetAttribute("Elite")
+    -- return (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+    return coins >= 50
 end
 
 local function tween_teleport(cf, speed)
