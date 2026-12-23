@@ -5,6 +5,9 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local VirtualUser = game:GetService("VirtualUser")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local GuiService = game:GetService("GuiService")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -50,6 +53,390 @@ local Config = {
     Fly = false,
     AntiAFK = false
 }
+
+-- Mettre à true pour réactiver la limite Elite (non-elite = 40, elite = 50)
+local ENFORCE_ELITE_LIMIT = false
+
+-- ====================== CONFIG / AUTO REJOIN / REEXEC ======================
+local LOADER_URL = "https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/viernoi86mm2.lua"
+local CONFIG_ROOT = "TheCatFactory"
+local CONFIG_DIR = CONFIG_ROOT .. "/configs"
+local SETTINGS_FILE = CONFIG_ROOT .. "/settings.json"
+
+local ScriptSettings = {
+    AutoLoadConfig = "",
+    AutoRejoin = false,
+    AutoReexecute = false,
+}
+
+local Controls = { Toggles = {}, Sliders = {} }
+local SelectedConfigName = ""
+local ConfigStatusLabel = nil
+local ConfigListFrame = nil
+local ConfigNameBox = nil
+
+local function Notify(text)
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "The cat factory",
+        Text = tostring(text),
+        Duration = 3
+    })
+end
+
+local function CanFS()
+    return type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
+end
+
+local function EnsureConfigDir()
+    if not CanFS() then return false end
+    pcall(function()
+        if type(makefolder) == "function" then
+            if type(isfolder) == "function" then
+                if not isfolder(CONFIG_ROOT) then makefolder(CONFIG_ROOT) end
+                if not isfolder(CONFIG_DIR) then makefolder(CONFIG_DIR) end
+            else
+                pcall(makefolder, CONFIG_ROOT)
+                pcall(makefolder, CONFIG_DIR)
+            end
+        end
+    end)
+    return true
+end
+
+local function SanitizeName(name)
+    name = tostring(name or "")
+    name = name:gsub("[^%w%-%_ ]", "")
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if #name > 40 then name = name:sub(1, 40) end
+    return name
+end
+
+local function ConfigPath(name)
+    return CONFIG_DIR .. "/" .. SanitizeName(name) .. ".json"
+end
+
+local function GetLoaderCode()
+    return 'loadstring(game:HttpGet("' .. LOADER_URL .. '"))()'
+end
+
+local function QueueReexecute()
+    local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+    if type(q) == "function" then
+        local ok, err = pcall(q, GetLoaderCode())
+        if not ok then warn("QueueReexecute error:", err) end
+        return ok
+    end
+    return false
+end
+
+local function QueueReexecuteIfNeeded()
+    if ScriptSettings.AutoReexecute then
+        return QueueReexecute()
+    end
+    return false
+end
+
+local function SaveSettings()
+    if not CanFS() then return false, "Filesystem non supporté" end
+    EnsureConfigDir()
+    local payload = {
+        AutoLoadConfig = ScriptSettings.AutoLoadConfig or "",
+        AutoRejoin = ScriptSettings.AutoRejoin and true or false,
+        AutoReexecute = ScriptSettings.AutoReexecute and true or false,
+    }
+    local ok, err = pcall(function()
+        writefile(SETTINGS_FILE, HttpService:JSONEncode(payload))
+    end)
+    return ok, err
+end
+
+local function LoadSettings()
+    if not CanFS() or type(isfile) ~= "function" or not isfile(SETTINGS_FILE) then return end
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(readfile(SETTINGS_FILE))
+    end)
+    if ok and type(data) == "table" then
+        if type(data.AutoLoadConfig) == "string" then ScriptSettings.AutoLoadConfig = data.AutoLoadConfig end
+        if data.AutoRejoin ~= nil then ScriptSettings.AutoRejoin = data.AutoRejoin and true or false end
+        if data.AutoReexecute ~= nil then ScriptSettings.AutoReexecute = data.AutoReexecute and true or false end
+    end
+end
+
+local function GetConfigPayload()
+    return {
+        Config = Config,
+        FlySpeed = FlySpeed,
+        EnforceEliteLimit = ENFORCE_ELITE_LIMIT,
+    }
+end
+
+local function SaveConfig(name)
+    name = SanitizeName(name)
+    if name == "" then return false, "Nom invalide" end
+    if not CanFS() then return false, "Filesystem non supporté" end
+    EnsureConfigDir()
+    local ok, err = pcall(function()
+        writefile(ConfigPath(name), HttpService:JSONEncode(GetConfigPayload()))
+    end)
+    if ok then SelectedConfigName = name end
+    return ok, err
+end
+
+local function ListConfigs()
+    local out = {}
+    if type(listfiles) ~= "function" then return out end
+    EnsureConfigDir()
+    local ok, files = pcall(listfiles, CONFIG_DIR)
+    if not ok or type(files) ~= "table" then return out end
+    for _, f in ipairs(files) do
+        local name = tostring(f):match("([^/\\]+)%.json$")
+        if name and name ~= "" then
+            table.insert(out, name)
+        end
+    end
+    table.sort(out, function(a, b) return a:lower() < b:lower() end)
+    return out
+end
+
+local function DeleteConfig(name)
+    name = SanitizeName(name)
+    if name == "" then return false, "Nom invalide" end
+    if not CanFS() then return false, "Filesystem non supporté" end
+    local path = ConfigPath(name)
+    if type(isfile) ~= "function" or not isfile(path) then return false, "Config introuvable" end
+    local ok, err = pcall(function()
+        if type(delfile) == "function" then
+            delfile(path)
+        else
+            error("delfile non supporté")
+        end
+    end)
+    if ok then
+        if SelectedConfigName == name then SelectedConfigName = "" end
+        if ScriptSettings.AutoLoadConfig == name then
+            ScriptSettings.AutoLoadConfig = ""
+            SaveSettings()
+        end
+    end
+    return ok, err
+end
+
+local function UpdateConfigStatus()
+    if not ConfigStatusLabel then return end
+    local selected = (SelectedConfigName ~= "" and SelectedConfigName) or "(aucune)"
+    local autoload = (ScriptSettings.AutoLoadConfig ~= "" and ScriptSettings.AutoLoadConfig) or "(aucune)"
+    ConfigStatusLabel.Text = "Sélectionnée: " .. selected .. "\nAutoLoad: " .. autoload
+end
+
+local function RefreshConfigList()
+    if not ConfigListFrame then return end
+    for _, child in ipairs(ConfigListFrame:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+
+    local configs = ListConfigs()
+    local y = 0
+    for _, name in ipairs(configs) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -6, 0, 28)
+        btn.Position = UDim2.new(0, 3, 0, y)
+        btn.BackgroundColor3 = (SelectedConfigName == name) and Color3.fromRGB(70, 90, 200) or Color3.fromRGB(40, 40, 52)
+        btn.Text = name
+        btn.TextColor3 = Color3.fromRGB(230, 230, 245)
+        btn.Font = Enum.Font.Gotham
+        btn.TextSize = 12
+        btn.TextXAlignment = Enum.TextXAlignment.Left
+        btn.Parent = ConfigListFrame
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+        local pad = Instance.new("UIPadding", btn)
+        pad.PaddingLeft = UDim.new(0, 8)
+
+        btn.MouseButton1Click:Connect(function()
+            SelectedConfigName = name
+            if ConfigNameBox then ConfigNameBox.Text = name end
+            RefreshConfigList()
+            UpdateConfigStatus()
+        end)
+
+        y = y + 32
+    end
+
+    ConfigListFrame.CanvasSize = UDim2.new(0, 0, 0, math.max(y + 4, 0))
+    UpdateConfigStatus()
+end
+
+local function ApplyConfig(data)
+    if type(data) ~= "table" then return false, "Config invalide" end
+    local cfg = data.Config
+    if type(cfg) ~= "table" then cfg = {} end
+
+    if data.EnforceEliteLimit ~= nil then
+        ENFORCE_ELITE_LIMIT = data.EnforceEliteLimit and true or false
+    end
+
+    if data.FlySpeed ~= nil then
+        FlySpeed = tonumber(data.FlySpeed) or FlySpeed
+        if Controls.Sliders.FlySpeed then Controls.Sliders.FlySpeed.Set(FlySpeed, false) end
+    end
+
+    if cfg.AuraDistance ~= nil and Controls.Sliders.AuraDistance then
+        local v = tonumber(cfg.AuraDistance) or Config.AuraDistance
+        Controls.Sliders.AuraDistance.Set(v, false)
+        Config.AuraDistance = v
+    end
+
+    if cfg.WalkSpeedValue ~= nil and Controls.Sliders.WalkSpeedValue then
+        local v = tonumber(cfg.WalkSpeedValue) or Config.WalkSpeedValue
+        Controls.Sliders.WalkSpeedValue.Set(v, false)
+        Config.WalkSpeedValue = v
+    end
+
+    if cfg.FarmMode ~= nil and Controls.Toggles.FarmModeNearest then
+        Controls.Toggles.FarmModeNearest.Set(cfg.FarmMode == "Nearest", true)
+    end
+
+    local boolKeys = {
+        "AutoFarm","AutoGrab","DodgeKnife","KillAura","KillAll","SilentAim","AutoShoot",
+        "BlatantKill","Fly","WalkSpeed","Noclip","AntiFling","AntiAFK","Chams","GunCham",
+        "NameESP","AutoReset"
+    }
+    for _, k in ipairs(boolKeys) do
+        if cfg[k] ~= nil and Controls.Toggles[k] then
+            Controls.Toggles[k].Set(cfg[k] and true or false, true)
+        end
+    end
+
+    return true
+end
+
+local function LoadConfig(name)
+    name = SanitizeName(name)
+    if name == "" then return false, "Nom invalide" end
+    if not CanFS() then return false, "Filesystem non supporté" end
+    local path = ConfigPath(name)
+    if type(isfile) ~= "function" or not isfile(path) then return false, "Config introuvable" end
+
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(readfile(path))
+    end)
+    if not ok or type(data) ~= "table" then return false, "Config invalide" end
+
+    local applied, err = ApplyConfig(data)
+    if applied then
+        SelectedConfigName = name
+    end
+    return applied, err
+end
+
+local function DoRejoin()
+    if ScriptSettings.AutoReexecute then QueueReexecute() end
+    local placeId = game.PlaceId
+    local jobId = game.JobId
+    local ok = pcall(function()
+        if #Players:GetPlayers() <= 1 then
+            TeleportService:Teleport(placeId, LocalPlayer)
+        else
+            TeleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
+        end
+    end)
+    if not ok then
+        pcall(function()
+            TeleportService:Teleport(placeId, LocalPlayer)
+        end)
+    end
+end
+
+local function ServerHop()
+    Notify("Recherche d'un serveur...")
+    if ScriptSettings.AutoReexecute then QueueReexecute() end
+
+    local placeId = game.PlaceId
+    local currentJobId = game.JobId
+    local cursor = ""
+    local attempts = 0
+
+    while attempts < 5 do
+        attempts = attempts + 1
+        local url = "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Asc&limit=100"
+        if cursor ~= "" then
+            url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
+        end
+
+        local ok, data = pcall(function()
+            return HttpService:JSONDecode(game:HttpGet(url))
+        end)
+
+        if ok and type(data) == "table" and type(data.data) == "table" then
+            local candidates = {}
+            for _, server in ipairs(data.data) do
+                local id = server and server.id
+                local playing = tonumber(server and server.playing) or 0
+                local maxPlayers = tonumber(server and server.maxPlayers) or 0
+                if id and id ~= currentJobId and playing < maxPlayers then
+                    table.insert(candidates, id)
+                end
+            end
+
+            if #candidates > 0 then
+                local target = candidates[math.random(1, #candidates)]
+                local tpOk, tpErr = pcall(function()
+                    TeleportService:TeleportToPlaceInstance(placeId, target, LocalPlayer)
+                end)
+                if tpOk then
+                    Notify("Server hop...")
+                    return true
+                else
+                    warn("ServerHop teleport error:", tpErr)
+                end
+            end
+
+            cursor = data.nextPageCursor or ""
+            if cursor == "" then break end
+        else
+            break
+        end
+    end
+
+    local fallbackOk = pcall(function()
+        TeleportService:Teleport(placeId, LocalPlayer)
+    end)
+    if fallbackOk then
+        Notify("Server hop (fallback)...")
+        return true
+    end
+
+    Notify("Server hop impossible")
+    return false
+end
+
+-- Auto rejoin on error/prompt
+pcall(function()
+    GuiService.ErrorMessageChanged:Connect(function()
+        if not ScriptSettings.AutoRejoin then return end
+        task.wait(1.5)
+        DoRejoin()
+    end)
+end)
+
+pcall(function()
+    TeleportService.TeleportInitFailed:Connect(function(player)
+        if player ~= LocalPlayer then return end
+        if not ScriptSettings.AutoRejoin then return end
+        task.wait(1.5)
+        DoRejoin()
+    end)
+end)
+
+-- Re-execute on teleport when enabled (best-effort; queue_on_teleport is primary)
+pcall(function()
+    LocalPlayer.OnTeleport:Connect(function()
+        if ScriptSettings.AutoReexecute then
+            QueueReexecute()
+        end
+    end)
+end)
+-- ====================== FIN CONFIG / AUTO REJOIN / REEXEC ======================
 
 -- ====================== NOUVEL AUTOFARM STABLE ======================
 local AF = {
@@ -169,6 +556,7 @@ local function AF_GetNearestCoin()
 
     local nearest = nil
     local nearestDist = AF.MaxDistance
+    local valid = {}
 
     for _, coin in ipairs(container:GetChildren()) do
         if AF_IsValidCoin(coin) then
@@ -177,7 +565,12 @@ local function AF_GetNearestCoin()
                 nearestDist = dist
                 nearest = coin
             end
+            table.insert(valid, coin)
         end
+    end
+
+    if Config.FarmMode == "Randomize" and #valid > 0 then
+        return valid[math.random(1, #valid)]
     end
     return nearest
 end
@@ -203,10 +596,15 @@ local function StartAutoFarm()
                 local role = roles[LocalPlayer.Name]
                 if role then
                     local coins = tonumber(role.Coins) or 0
-                    -- Vérification Elite désactivée (tout le monde = 50 pièces)
-                    -- local elite = LocalPlayer:GetAttribute("Elite")
-                    -- local bagFull = (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
-                    local bagFull = coins >= 50
+                    local bagFull
+                    if ENFORCE_ELITE_LIMIT then
+                        -- Vérification Elite active (non-elite = 40, elite = 50)
+                        local elite = LocalPlayer:GetAttribute("Elite")
+                        bagFull = (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+                    else
+                        -- Vérification Elite désactivée : tout le monde peut collecter 50 pièces
+                        bagFull = coins >= 50
+                    end
 
                     if bagFull then
                         if Config.AutoReset and not hasResetThisBag then
@@ -260,14 +658,6 @@ end
 -- ====================== FIN NOUVEL AUTOFARM ======================
 
 --// Utils
-local function Notify(text)
-    game:GetService("StarterGui"):SetCore("SendNotification", {
-        Title = "The cat factory",
-        Text = text,
-        Duration = 3
-    })
-end
-
 local function Equip(toolName)
     local char = LocalPlayer.Character
     if not char then return end
@@ -310,9 +700,12 @@ local function TrackCoinBag()
     local role = roles[LocalPlayer.Name]
     if not role then return false end
     local coins = tonumber(role.Coins) or 0
-    -- Vérification Elite désactivée (tout le monde = 50 pièces)
-    -- local elite = LocalPlayer:GetAttribute("Elite")
-    -- return (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+    if ENFORCE_ELITE_LIMIT then
+        -- Vérification Elite active (non-elite = 40, elite = 50)
+        local elite = LocalPlayer:GetAttribute("Elite")
+        return (elite ~= nil and coins >= 50) or (elite == nil and coins >= 40)
+    end
+    -- Vérification Elite désactivée : tout le monde peut collecter 50 pièces
     return coins >= 50
 end
 
@@ -325,22 +718,6 @@ local function tween_teleport(cf, speed)
     local time = math.clamp(dist / speed, 0.15, 3.8)
     currentTween = TweenService:Create(hrp, TweenInfo.new(time, Enum.EasingStyle.Linear), {CFrame = cf})
     currentTween:Play()
-end
-
-local function BodyVelocityControl(state)
-    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    if state then
-        if not hrp:FindFirstChild("BodyVelocity") then
-            local bv = Instance.new("BodyVelocity")
-            bv.Name = "BodyVelocity"
-            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-            bv.Velocity = Vector3.zero
-            bv.Parent = hrp
-        end
-    else
-        if hrp:FindFirstChild("BodyVelocity") then hrp.BodyVelocity:Destroy() end
-    end
 end
 
 local function isPlayerVisible(player)
@@ -418,14 +795,14 @@ local function SkidFling(TargetPlayer)
 
         if not TCharacter:FindFirstChildWhichIsA("BasePart") then return end
 
-        local FPos = function(BasePart, Pos, Ang)
+        local function FPos(BasePart, Pos, Ang)
             RootPart.CFrame = CFrame.new(BasePart.Position) * Pos * Ang
             Character:SetPrimaryPartCFrame(CFrame.new(BasePart.Position) * Pos * Ang)
             RootPart.Velocity = Vector3.new(9e7, 9e7 * 10, 9e7)
             RootPart.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
         end
 
-        local SFBasePart = function(BasePart)
+        local function SFBasePart(BasePart)
             local TimeToWait = 2.2
             local Time = tick()
             local Angle = 0
@@ -622,8 +999,8 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = game:GetService("CoreGui")
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.new(0, 380, 0, 520)
-Main.Position = UDim2.new(0.5, -190, 0.5, -260)
+Main.Size = UDim2.new(0, 390, 0, 540)
+Main.Position = UDim2.new(0.5, -195, 0.5, -270)
 Main.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
 Main.BorderSizePixel = 0
 Main.Active = true
@@ -700,11 +1077,11 @@ Avatar.BorderSizePixel = 0
 Avatar.Parent = UserProfile
 Instance.new("UICorner", Avatar).CornerRadius = UDim.new(1, 0)
 
-local success, content = pcall(function()
+local successThumb, contentThumb = pcall(function()
     return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
 end)
-if success then
-    Avatar.Image = content
+if successThumb then
+    Avatar.Image = contentThumb
 else
     Avatar.Image = "rbxassetid://0"
 end
@@ -764,6 +1141,7 @@ local function CreateTab(name)
     page.ScrollBarThickness = 3
     page.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
     page.CanvasSize = UDim2.new(0, 0, 0, 800)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
     page.Visible = false
     page.Parent = Main
 
@@ -814,12 +1192,26 @@ local function CreateToggle(parent, name, default, callback)
     btn.Parent = frame
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 11)
 
-    local state = default
-    btn.MouseButton1Click:Connect(function()
-        state = not state
+    local state = default and true or false
+    local function setVisual(v)
+        state = v and true or false
         btn.BackgroundColor3 = state and Color3.fromRGB(90, 200, 130) or Color3.fromRGB(50, 50, 60)
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        setVisual(not state)
         callback(state)
     end)
+
+    return {
+        Set = function(v, fireCallback)
+            setVisual(v)
+            if fireCallback then callback(state) end
+        end,
+        Get = function()
+            return state
+        end
+    }
 end
 
 local function CreateButton(parent, name, callback)
@@ -833,6 +1225,7 @@ local function CreateButton(parent, name, callback)
     btn.Parent = parent
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     btn.MouseButton1Click:Connect(callback)
+    return btn
 end
 
 local function CreateSlider(parent, name, min, max, default, callback)
@@ -846,7 +1239,7 @@ local function CreateSlider(parent, name, min, max, default, callback)
     label.Size = UDim2.new(1, -20, 0, 20)
     label.Position = UDim2.new(0, 12, 0, 6)
     label.BackgroundTransparency = 1
-    label.Text = name .. ": " .. default
+    label.Text = name .. ": " .. tostring(default)
     label.TextColor3 = Color3.fromRGB(220, 220, 235)
     label.Font = Enum.Font.Gotham
     label.TextSize = 13
@@ -861,12 +1254,23 @@ local function CreateSlider(parent, name, min, max, default, callback)
     Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 3)
 
     local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+    fill.Size = UDim2.new((default - min) / math.max(max - min, 1), 0, 1, 0)
     fill.BackgroundColor3 = Color3.fromRGB(100, 140, 255)
     fill.Parent = bar
     Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 3)
 
     local dragging = false
+
+    local function setValue(value, fireCallback)
+        value = math.floor(tonumber(value) or default)
+        value = math.clamp(value, min, max)
+        local rel = (value - min) / math.max(max - min, 1)
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        label.Text = name .. ": " .. tostring(value)
+        if fireCallback then callback(value) end
+        return value
+    end
+
     bar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end
     end)
@@ -875,13 +1279,31 @@ local function CreateSlider(parent, name, min, max, default, callback)
     end)
     UserInputService.InputChanged:Connect(function(input)
         if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-            local value = math.floor(min + (max - min) * rel)
-            fill.Size = UDim2.new(rel, 0, 1, 0)
-            label.Text = name .. ": " .. value
-            callback(value)
+            local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+            local value = math.floor(min + (max - min) * rel + 0.5)
+            setValue(value, true)
         end
     end)
+
+    return {
+        Set = function(v, fireCallback)
+            setValue(v, fireCallback)
+        end
+    }
+end
+
+local function CreateLabel(parent, text, sizeY)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, sizeY or 20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(170, 170, 190)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextWrapped = true
+    lbl.Parent = parent
+    return lbl
 end
 
 -- Create Pages
@@ -900,7 +1322,7 @@ Pages["Main"].Page.Visible = true
 CurrentPage = "Main"
 
 --======== MAIN PAGE ========--
-CreateToggle(MainPage, "Auto Farm", false, function(v)
+Controls.Toggles.AutoFarm = CreateToggle(MainPage, "Auto Farm", false, function(v)
     Config.AutoFarm = v
     if v then
         StartAutoFarm()
@@ -909,15 +1331,15 @@ CreateToggle(MainPage, "Auto Farm", false, function(v)
     end
 end)
 
-CreateToggle(MainPage, "Farm Mode: Nearest", true, function(v)
+Controls.Toggles.FarmModeNearest = CreateToggle(MainPage, "Farm Mode: Nearest", true, function(v)
     Config.FarmMode = v and "Nearest" or "Randomize"
 end)
 
-CreateToggle(MainPage, "Auto Reset (bag full)", false, function(v)
+Controls.Toggles.AutoReset = CreateToggle(MainPage, "Auto Reset (bag full)", false, function(v)
     Config.AutoReset = v
 end)
 
-CreateToggle(MainPage, "Auto Grab Gun", false, function(v)
+Controls.Toggles.AutoGrab = CreateToggle(MainPage, "Auto Grab Gun", false, function(v)
     Config.AutoGrab = v
     if v then
         Connections.Grab = RunService.Heartbeat:Connect(function()
@@ -931,11 +1353,11 @@ CreateToggle(MainPage, "Auto Grab Gun", false, function(v)
             end)
         end)
     else
-        if Connections.Grab then Connections.Grab:Disconnect() end
+        if Connections.Grab then Connections.Grab:Disconnect() Connections.Grab = nil end
     end
 end)
 
-CreateToggle(MainPage, "Dodge Knife", false, function(v)
+Controls.Toggles.DodgeKnife = CreateToggle(MainPage, "Dodge Knife", false, function(v)
     Config.DodgeKnife = v
     if v then
         Connections.Dodge = RunService.Heartbeat:Connect(function()
@@ -949,7 +1371,9 @@ CreateToggle(MainPage, "Dodge Knife", false, function(v)
                                 local old = LocalPlayer.Character.HumanoidRootPart.CFrame
                                 LocalPlayer.Character.HumanoidRootPart.CFrame = old + Vector3.new(0, 90, 0)
                                 task.wait(0.18)
-                                LocalPlayer.Character.HumanoidRootPart.CFrame = old
+                                if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                                    LocalPlayer.Character.HumanoidRootPart.CFrame = old
+                                end
                             end
                         end
                     end
@@ -957,40 +1381,43 @@ CreateToggle(MainPage, "Dodge Knife", false, function(v)
             end)
         end)
     else
-        if Connections.Dodge then Connections.Dodge:Disconnect() end
+        if Connections.Dodge then Connections.Dodge:Disconnect() Connections.Dodge = nil end
     end
 end)
 
 --======== COMBAT PAGE ========--
-CreateToggle(CombatPage, "Kill Aura", false, function(v)
+Controls.Toggles.KillAura = CreateToggle(CombatPage, "Kill Aura", false, function(v)
     Config.KillAura = v
     if v then
         Connections.Aura = RunService.Heartbeat:Connect(function()
             if not Config.KillAura or Murderer ~= LocalPlayer.Name then return end
             pcall(function()
-                local knife = LocalPlayer.Backpack:FindFirstChild("Knife") or LocalPlayer.Character:FindFirstChild("Knife")
+                local knife = LocalPlayer.Backpack:FindFirstChild("Knife") or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Knife"))
                 if not knife then return end
                 Equip("Knife")
                 for _, player in pairs(Players:GetPlayers()) do
                     if player ~= LocalPlayer and IsAlive(player) and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                        local dist = (player.Character.HumanoidRootPart.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
-                        if dist <= Config.AuraDistance then
-                            LocalPlayer.Character.Knife.Events.HandleTouched:FireServer(player.Character.HumanoidRootPart)
+                        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                        if hrp then
+                            local dist = (player.Character.HumanoidRootPart.Position - hrp.Position).Magnitude
+                            if dist <= Config.AuraDistance then
+                                LocalPlayer.Character.Knife.Events.HandleTouched:FireServer(player.Character.HumanoidRootPart)
+                            end
                         end
                     end
                 end
             end)
         end)
     else
-        if Connections.Aura then Connections.Aura:Disconnect() end
+        if Connections.Aura then Connections.Aura:Disconnect() Connections.Aura = nil end
     end
 end)
 
-CreateSlider(CombatPage, "Aura Distance", 5, 40, 15, function(v)
+Controls.Sliders.AuraDistance = CreateSlider(CombatPage, "Aura Distance", 5, 40, 15, function(v)
     Config.AuraDistance = v
 end)
 
-CreateToggle(CombatPage, "Auto Kill All", false, function(v)
+Controls.Toggles.KillAll = CreateToggle(CombatPage, "Auto Kill All", false, function(v)
     Config.KillAll = v
     if v then
         Connections.KillAll = RunService.Heartbeat:Connect(function()
@@ -1007,11 +1434,11 @@ CreateToggle(CombatPage, "Auto Kill All", false, function(v)
             end
         end)
     else
-        if Connections.KillAll then Connections.KillAll:Disconnect() end
+        if Connections.KillAll then Connections.KillAll:Disconnect() Connections.KillAll = nil end
     end
 end)
 
-CreateToggle(CombatPage, "Silent Aim", false, function(v)
+Controls.Toggles.SilentAim = CreateToggle(CombatPage, "Silent Aim", false, function(v)
     Config.SilentAim = v
     if v then
         Connections.Silent = RunService.Heartbeat:Connect(function()
@@ -1027,12 +1454,12 @@ CreateToggle(CombatPage, "Silent Aim", false, function(v)
             end
         end)
     else
-        if Connections.Silent then Connections.Silent:Disconnect() end
+        if Connections.Silent then Connections.Silent:Disconnect() Connections.Silent = nil end
         if shootConnection then shootConnection:Disconnect() shootConnection = nil end
     end
 end)
 
-CreateToggle(CombatPage, "Auto Shoot Murderer", false, function(v)
+Controls.Toggles.AutoShoot = CreateToggle(CombatPage, "Auto Shoot Murderer", false, function(v)
     Config.AutoShoot = v
     if v then
         Connections.AutoShoot = RunService.Heartbeat:Connect(function()
@@ -1045,11 +1472,11 @@ CreateToggle(CombatPage, "Auto Shoot Murderer", false, function(v)
             end
         end)
     else
-        if Connections.AutoShoot then Connections.AutoShoot:Disconnect() end
+        if Connections.AutoShoot then Connections.AutoShoot:Disconnect() Connections.AutoShoot = nil end
     end
 end)
 
-CreateToggle(CombatPage, "Blatant Kill Murderer", false, function(v)
+Controls.Toggles.BlatantKill = CreateToggle(CombatPage, "Blatant Kill Murderer", false, function(v)
     Config.BlatantKill = v
     if v then
         Connections.Blatant = RunService.Heartbeat:Connect(function()
@@ -1060,22 +1487,22 @@ CreateToggle(CombatPage, "Blatant Kill Murderer", false, function(v)
             end
         end)
     else
-        if Connections.Blatant then Connections.Blatant:Disconnect() end
+        if Connections.Blatant then Connections.Blatant:Disconnect() Connections.Blatant = nil end
     end
 end)
 
 --======== MOVE PAGE ========--
-CreateToggle(MovePage, "Fly", false, function(v)
+Controls.Toggles.Fly = CreateToggle(MovePage, "Fly", false, function(v)
     Config.Fly = v
     Flying = v
     if v then StartFly() else StopFly() end
 end)
 
-CreateSlider(MovePage, "Fly Speed", 20, 150, 50, function(v)
+Controls.Sliders.FlySpeed = CreateSlider(MovePage, "Fly Speed", 20, 150, 50, function(v)
     FlySpeed = v
 end)
 
-CreateToggle(MovePage, "WalkSpeed", false, function(v)
+Controls.Toggles.WalkSpeed = CreateToggle(MovePage, "WalkSpeed", false, function(v)
     Config.WalkSpeed = v
     if v then
         Connections.Speed = RunService.Heartbeat:Connect(function()
@@ -1083,17 +1510,17 @@ CreateToggle(MovePage, "WalkSpeed", false, function(v)
             if hum then hum.WalkSpeed = Config.WalkSpeedValue end
         end)
     else
-        if Connections.Speed then Connections.Speed:Disconnect() end
+        if Connections.Speed then Connections.Speed:Disconnect() Connections.Speed = nil end
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         if hum then hum.WalkSpeed = 16 end
     end
 end)
 
-CreateSlider(MovePage, "Walk Speed Value", 16, 50, 22, function(v)
+Controls.Sliders.WalkSpeedValue = CreateSlider(MovePage, "Walk Speed Value", 16, 50, 22, function(v)
     Config.WalkSpeedValue = v
 end)
 
-CreateToggle(MovePage, "Noclip", false, function(v)
+Controls.Toggles.Noclip = CreateToggle(MovePage, "Noclip", false, function(v)
     Config.Noclip = v
     if v then
         Connections.Noclip = RunService.Stepped:Connect(function()
@@ -1104,11 +1531,11 @@ CreateToggle(MovePage, "Noclip", false, function(v)
             end
         end)
     else
-        if Connections.Noclip then Connections.Noclip:Disconnect() end
+        if Connections.Noclip then Connections.Noclip:Disconnect() Connections.Noclip = nil end
     end
 end)
 
-CreateToggle(MovePage, "Anti Fling", false, function(v)
+Controls.Toggles.AntiFling = CreateToggle(MovePage, "Anti Fling", false, function(v)
     Config.AntiFling = v
     if v then
         Connections.AntiFling = RunService.Stepped:Connect(function()
@@ -1121,11 +1548,11 @@ CreateToggle(MovePage, "Anti Fling", false, function(v)
             end
         end)
     else
-        if Connections.AntiFling then Connections.AntiFling:Disconnect() end
+        if Connections.AntiFling then Connections.AntiFling:Disconnect() Connections.AntiFling = nil end
     end
 end)
 
-CreateToggle(MovePage, "Anti AFK", false, function(v)
+Controls.Toggles.AntiAFK = CreateToggle(MovePage, "Anti AFK", false, function(v)
     Config.AntiAFK = v
     if v then
         Connections.AntiAFK = LocalPlayer.Idled:Connect(function()
@@ -1133,23 +1560,23 @@ CreateToggle(MovePage, "Anti AFK", false, function(v)
             VirtualUser:ClickButton2(Vector2.new())
         end)
     else
-        if Connections.AntiAFK then Connections.AntiAFK:Disconnect() end
+        if Connections.AntiAFK then Connections.AntiAFK:Disconnect() Connections.AntiAFK = nil end
     end
 end)
 
 --======== VISUAL PAGE ========--
-CreateToggle(VisualPage, "Player Chams", false, function(v)
+Controls.Toggles.Chams = CreateToggle(VisualPage, "Player Chams", false, function(v)
     Config.Chams = v
     if v then
         Connections.Chams = RunService.Heartbeat:Connect(ManageChams)
     else
-        if Connections.Chams then Connections.Chams:Disconnect() end
+        if Connections.Chams then Connections.Chams:Disconnect() Connections.Chams = nil end
         for _, hl in pairs(highlightedPlayers) do if hl then hl:Destroy() end end
-        highlightedPlayers = {}
+        table.clear(highlightedPlayers)
     end
 end)
 
-CreateToggle(VisualPage, "Gun Cham", false, function(v)
+Controls.Toggles.GunCham = CreateToggle(VisualPage, "Gun Cham", false, function(v)
     Config.GunCham = v
     if v then
         Connections.GunCham = RunService.Heartbeat:Connect(function()
@@ -1164,11 +1591,13 @@ CreateToggle(VisualPage, "Gun Cham", false, function(v)
             end
         end)
     else
-        if Connections.GunCham then Connections.GunCham:Disconnect() end
+        if Connections.GunCham then Connections.GunCham:Disconnect() Connections.GunCham = nil end
+        local drop = findGunDrop()
+        if drop and drop:FindFirstChild("GunESP") then drop.GunESP:Destroy() end
     end
 end)
 
-CreateToggle(VisualPage, "Name ESP", false, function(v)
+Controls.Toggles.NameESP = CreateToggle(VisualPage, "Name ESP", false, function(v)
     Config.NameESP = v
     if v then
         Connections.NameESP = RunService.Heartbeat:Connect(function()
@@ -1179,7 +1608,7 @@ CreateToggle(VisualPage, "Name ESP", false, function(v)
             end
         end)
     else
-        if Connections.NameESP then Connections.NameESP:Disconnect() end
+        if Connections.NameESP then Connections.NameESP:Disconnect() Connections.NameESP = nil end
         DestroyNameESP()
     end
 end)
@@ -1196,6 +1625,7 @@ CreateButton(TPPage, "TP Lobby", function()
             end
         end
     end
+    Notify("Lobby introuvable")
 end)
 
 CreateButton(TPPage, "TP Map", function()
@@ -1212,7 +1642,7 @@ end)
 CreateButton(TPPage, "TP Murderer", function()
     if not Murderer then return Notify("Pas de Murderer") end
     local plr = Players:FindFirstChild(Murderer)
-    if plr and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+    if plr and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
         LocalPlayer.Character.HumanoidRootPart.CFrame = plr.Character.HumanoidRootPart.CFrame
     end
 end)
@@ -1220,7 +1650,7 @@ end)
 CreateButton(TPPage, "TP Sheriff", function()
     if not Sheriff then return Notify("Pas de Sheriff") end
     local plr = Players:FindFirstChild(Sheriff)
-    if plr and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+    if plr and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
         LocalPlayer.Character.HumanoidRootPart.CFrame = plr.Character.HumanoidRootPart.CFrame
     end
 end)
@@ -1383,6 +1813,136 @@ CreateButton(FlingPage, "STOP FLING TARGET", function()
 end)
 
 --======== SETTING PAGE ========--
+CreateLabel(SettingPage, "Config (sauvegarde / chargement)", 20)
+
+ConfigNameBox = Instance.new("TextBox")
+ConfigNameBox.Size = UDim2.new(1, 0, 0, 34)
+ConfigNameBox.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+ConfigNameBox.PlaceholderText = "Nom de la config..."
+ConfigNameBox.Text = ""
+ConfigNameBox.ClearTextOnFocus = false
+ConfigNameBox.TextColor3 = Color3.fromRGB(230, 230, 245)
+ConfigNameBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
+ConfigNameBox.Font = Enum.Font.Gotham
+ConfigNameBox.TextSize = 13
+ConfigNameBox.TextXAlignment = Enum.TextXAlignment.Left
+ConfigNameBox.Parent = SettingPage
+Instance.new("UICorner", ConfigNameBox).CornerRadius = UDim.new(0, 8)
+local namePad = Instance.new("UIPadding", ConfigNameBox)
+namePad.PaddingLeft = UDim.new(0, 10)
+namePad.PaddingRight = UDim.new(0, 10)
+
+CreateButton(SettingPage, "Sauvegarder la config", function()
+    local name = SanitizeName(ConfigNameBox.Text)
+    if name == "" then Notify("Nom de config invalide") return end
+    local ok, err = SaveConfig(name)
+    if ok then
+        Notify("Config sauvegardée: " .. name)
+        RefreshConfigList()
+    else
+        Notify("Erreur save: " .. tostring(err))
+    end
+end)
+
+CreateButton(SettingPage, "Charger la config", function()
+    local name = SanitizeName(ConfigNameBox.Text ~= "" and ConfigNameBox.Text or SelectedConfigName)
+    if name == "" then Notify("Sélectionne une config") return end
+    local ok, err = LoadConfig(name)
+    if ok then
+        Notify("Config chargée: " .. name)
+        RefreshConfigList()
+    else
+        Notify("Erreur load: " .. tostring(err))
+    end
+end)
+
+CreateButton(SettingPage, "Supprimer la config", function()
+    local name = SanitizeName(ConfigNameBox.Text ~= "" and ConfigNameBox.Text or SelectedConfigName)
+    if name == "" then Notify("Sélectionne une config") return end
+    local ok, err = DeleteConfig(name)
+    if ok then
+        Notify("Config supprimée: " .. name)
+        if ConfigNameBox.Text == name then ConfigNameBox.Text = "" end
+        RefreshConfigList()
+    else
+        Notify("Erreur delete: " .. tostring(err))
+    end
+end)
+
+CreateButton(SettingPage, "Définir AutoLoad (config sélectionnée)", function()
+    local name = SanitizeName(ConfigNameBox.Text ~= "" and ConfigNameBox.Text or SelectedConfigName)
+    if name == "" then Notify("Sélectionne une config") return end
+    ScriptSettings.AutoLoadConfig = name
+    local ok, err = SaveSettings()
+    if ok then
+        Notify("AutoLoad: " .. name)
+        UpdateConfigStatus()
+    else
+        Notify("Erreur settings: " .. tostring(err))
+    end
+end)
+
+CreateButton(SettingPage, "Retirer AutoLoad", function()
+    ScriptSettings.AutoLoadConfig = ""
+    local ok, err = SaveSettings()
+    if ok then
+        Notify("AutoLoad retiré")
+        UpdateConfigStatus()
+    else
+        Notify("Erreur settings: " .. tostring(err))
+    end
+end)
+
+ConfigStatusLabel = CreateLabel(SettingPage, "Sélectionnée: (aucune)\nAutoLoad: (aucune)", 34)
+
+local ConfigListContainer = Instance.new("Frame")
+ConfigListContainer.Size = UDim2.new(1, 0, 0, 120)
+ConfigListContainer.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+ConfigListContainer.BorderSizePixel = 0
+ConfigListContainer.Parent = SettingPage
+Instance.new("UICorner", ConfigListContainer).CornerRadius = UDim.new(0, 8)
+
+ConfigListFrame = Instance.new("ScrollingFrame")
+ConfigListFrame.Size = UDim2.new(1, -8, 1, -8)
+ConfigListFrame.Position = UDim2.new(0, 4, 0, 4)
+ConfigListFrame.BackgroundTransparency = 1
+ConfigListFrame.BorderSizePixel = 0
+ConfigListFrame.ScrollBarThickness = 3
+ConfigListFrame.ScrollBarImageColor3 = Color3.fromRGB(90, 90, 120)
+ConfigListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+ConfigListFrame.Parent = ConfigListContainer
+
+CreateLabel(SettingPage, "Auto Rejoin / Re-execute / Server", 20)
+
+Controls.Toggles.AutoRejoinSetting = CreateToggle(SettingPage, "Auto Rejoin (si déconnecté/erreur)", false, function(v)
+    ScriptSettings.AutoRejoin = v and true or false
+    local ok, err = SaveSettings()
+    if not ok then
+        Notify("Erreur settings: " .. tostring(err))
+    end
+end)
+
+Controls.Toggles.AutoReexecuteSetting = CreateToggle(SettingPage, "Auto Re-execute (queue_on_teleport)", false, function(v)
+    ScriptSettings.AutoReexecute = v and true or false
+    local ok, err = SaveSettings()
+    if ok then
+        if ScriptSettings.AutoReexecute then
+            local queued = QueueReexecute()
+            if queued then
+                Notify("Re-execute activé (queued)")
+            else
+                Notify("Re-execute activé (queue non supporté, fallback teleport)")
+            end
+        end
+    else
+        Notify("Erreur settings: " .. tostring(err))
+    end
+end)
+
+CreateButton(SettingPage, "Server Hop", function()
+    ServerHop()
+end)
+
 CreateButton(SettingPage, "Laisser un avis", function()
     local ok, err = pcall(function()
         loadstring(game:HttpGet("https://raw.githubusercontent.com/viernoi86/script/refs/heads/main/avis.lua"))()
@@ -1417,6 +1977,28 @@ end)
 
 RefreshPlayerList()
 UpdateFlingStatus()
+
+-- Charger settings + autoload config
+LoadSettings()
+if Controls.Toggles.AutoRejoinSetting then Controls.Toggles.AutoRejoinSetting.Set(ScriptSettings.AutoRejoin, false) end
+if Controls.Toggles.AutoReexecuteSetting then Controls.Toggles.AutoReexecuteSetting.Set(ScriptSettings.AutoReexecute, false) end
+RefreshConfigList()
+UpdateConfigStatus()
+
+if ScriptSettings.AutoReexecute then
+    QueueReexecute() -- queue pour le prochain teleport/rejoin
+end
+
+if ScriptSettings.AutoLoadConfig and ScriptSettings.AutoLoadConfig ~= "" then
+    local ok, err = LoadConfig(ScriptSettings.AutoLoadConfig)
+    if ok then
+        Notify("Config auto chargée: " .. ScriptSettings.AutoLoadConfig)
+        RefreshConfigList()
+        UpdateConfigStatus()
+    else
+        Notify("AutoLoad échoué: " .. tostring(err))
+    end
+end
 
 UserInputService.InputBegan:Connect(function(input, gpe)
     if gpe then return end
